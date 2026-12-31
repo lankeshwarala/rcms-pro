@@ -437,23 +437,7 @@
         ];
 
         function getDefaultDevices() {
-            return [
-                { id: 'RCMS-1001', serial: '210235HG82001', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', customer: 'LankaCom Corp', priority: 'High', issue: 'No power LED after lightning', reportedFault: 'No Power', stage: 'Repair', filterResult: 'FF', tech: 'Nuwan Silva', faults: ['No Power'], solutions: ['Power IC Replaced'], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-27' },
-                { id: 'RCMS-1002', serial: 'SN-STB-449012', category: 'Set-Top Box', brand: 'ZTE', model: 'ZXV10 B860H', customer: 'K. Bandara', priority: 'Normal', issue: 'No HDMI output on TV', reportedFault: 'Port Damaged, Video Faulty', stage: 'Repair', filterResult: 'FF', tech: 'Kasun Jayawardena', faults: ['Port Damaged', 'Video Faulty'], solutions: ['HDMI Port Replaced'], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-28' },
-                { id: 'RCMS-1003', serial: 'RK88231044', category: 'Access Point', brand: 'Ruckus', model: 'R550 Unleashed', customer: 'Apex Hotels', priority: 'Urgent', issue: 'Drops Wi-Fi clients every 10 mins', reportedFault: 'Wi-Fi Faulty', stage: 'Filtering', filterResult: null, tech: null, faults: ['Wi-Fi Faulty'], solutions: [], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-30' },
-                { id: 'RCMS-1004', serial: 'AX30-991023', category: 'Wi-Fi Router', brand: 'TP-Link', model: 'Archer AX3000', customer: 'M. Rizwan', priority: 'Normal', issue: 'Customer reports slow internet', reportedFault: 'No Signal', stage: 'Filtering', filterResult: null, tech: null, faults: ['No Signal'], solutions: [], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-30' },
-                { id: 'RCMS-1005', serial: '356988123456789', category: 'Smartphone', brand: 'Samsung', model: 'Galaxy A54', customer: 'D. Senanayake', priority: 'High', issue: 'No charging / loose USB-C', reportedFault: 'Port Damaged', stage: 'QC', filterResult: 'FF', tech: 'Nuwan Silva', faults: ['Port Damaged'], solutions: ['USB Port Replaced'], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-26' },
-                { id: 'RCMS-1006', serial: 'SN-HG82-77610', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245Q2', customer: 'CityNet ISP', priority: 'Normal', issue: 'LOS red blinking indicator', reportedFault: 'No Signal, Indicator Faulty', stage: 'QC', filterResult: 'FF', tech: 'Dilshan Fernando', faults: ['No Signal', 'Indicator Faulty'], solutions: ['Signal IC Replaced', 'Indicator Replaced'], reworkCount: 1, qcNotes: 'Verify optical power level', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-25' },
-                { id: 'RCMS-1007', serial: '210235HG82088', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', customer: 'Metro Fiber', priority: 'Normal', issue: 'Tested OK at bench (dusty unit)', reportedFault: '', stage: 'Cleaning', filterResult: 'NFF', tech: null, faults: [], solutions: [], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-29' },
-                { id: 'RCMS-1008', serial: 'SN-STB-882104', category: 'Set-Top Box', brand: 'ZTE', model: 'ZXV10 B860H', customer: 'R. Gunawardena', priority: 'Normal', issue: 'Audio buzzing on AV port', reportedFault: 'Audio Faulty', stage: 'Cleaning', filterResult: 'FF', tech: 'Ruwan Bandara', faults: ['Audio Faulty'], solutions: ['AV Port Replaced', 'Capacitor Replaced'], reworkCount: 0, qcNotes: 'Passed 2hr soak test', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-24' },
-                { id: 'RCMS-1009', serial: 'AX30-550192', category: 'Wi-Fi Router', brand: 'TP-Link', model: 'Archer AX3000', customer: 'TechHub Office', priority: 'High', issue: 'Reset button stuck', reportedFault: 'Button Faulty', stage: 'Packing', filterResult: 'FF', tech: 'Kasun Jayawardena', faults: ['Button Faulty'], solutions: ['Resistor Replaced'], reworkCount: 0, qcNotes: 'Ready for dispatch', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-23' },
-                { id: 'RCMS-1010', serial: 'RK77412098', category: 'Access Point', brand: 'Ruckus', model: 'R550 Unleashed', customer: 'Green Valley School', priority: 'Normal', issue: 'LAN/WAN port dead', reportedFault: 'Port Damaged', stage: 'Packing', filterResult: 'FF', tech: 'Dilshan Fernando', faults: ['Port Damaged'], solutions: ['LAN/WAN Port Replaced'], reworkCount: 0, qcNotes: 'PoE verified', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-22' },
-                { id: 'RCMS-1011', serial: '210235HG82999', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', customer: 'LankaCom Corp', priority: 'Normal', issue: 'Severe surge burn across PCB', reportedFault: 'No Power', stage: 'Scrap', filterResult: 'FF', tech: 'Nuwan Silva', faults: ['No Power'], solutions: [], reworkCount: 0, qcNotes: '', scrapReason: 'Mainboard Burned / Shorted', scrapNotes: 'Copper tracks delaminated under power IC', intakeDate: '2026-12-21' },
-                { id: 'RCMS-1012', serial: '356911998877665', category: 'Smartphone', brand: 'Samsung', model: 'Galaxy A54', customer: 'S. Wijesinghe', priority: 'Normal', issue: 'Dropped in saltwater', reportedFault: 'No Power', stage: 'Scrap', filterResult: 'FF', tech: 'Ruwan Bandara', faults: ['No Power', 'Audio Faulty'], solutions: [], reworkCount: 0, qcNotes: '', scrapReason: 'Water / Liquid Corrosion', scrapNotes: 'Corrosion on mainboard & display connector', intakeDate: '2026-12-20' },
-                { id: 'RCMS-1013', serial: 'SN-STB-110220', category: 'Set-Top Box', brand: 'ZTE', model: 'ZXV10 B860H', customer: 'A. Perera', priority: 'Normal', issue: 'No satellite signal', reportedFault: 'No Signal', stage: 'Completed', filterResult: 'FF', tech: 'Kasun Jayawardena', faults: ['No Signal'], solutions: ['LNB Replaced', 'Antenna Port Replaced'], reworkCount: 0, qcNotes: 'Dispatched via Express', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-19' },
-                { id: 'RCMS-1014', serial: 'SN-HG82-33102', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245Q2', customer: 'CityNet ISP', priority: 'Normal', issue: 'Voice line static noise', reportedFault: 'Voice Faulty', stage: 'Completed', filterResult: 'FF', tech: 'Dilshan Fernando', faults: ['Voice Faulty'], solutions: ['Voice Port Replaced', 'Crystal Replaced'], reworkCount: 0, qcNotes: 'Dispatched', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-18' },
-                { id: 'RCMS-1015', serial: 'AX30-112233', category: 'Wi-Fi Router', brand: 'TP-Link', model: 'Archer AX3000', customer: 'Home Fiber User', priority: 'Normal', issue: 'Customer unplugged adapter (NFF)', reportedFault: '', stage: 'Completed', filterResult: 'NFF', tech: null, faults: [], solutions: [], reworkCount: 0, qcNotes: 'Cleaned & returned', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-18' }
-            ];
+            return [];
         }
 
         // ---------- STATE & ROLE PERMISSIONS ----------
@@ -511,27 +495,7 @@
 
         // ---------- PERSISTENCE ----------
         function getDefaultTaskLogs() {
-            const now = new Date();
-            const iso = (daysAgo, hour) => {
-                const d = new Date(now);
-                d.setDate(d.getDate() - daysAgo);
-                d.setHours(hour, 15, 0, 0);
-                return d.toISOString();
-            };
-            return [
-                { id: 'log1', deviceId: 'RCMS-1001', serial: '210235HG82001', section: 'Repair', action: 'Repaired', person: 'Nuwan Silva', timestamp: iso(0, 9) },
-                { id: 'log2', deviceId: 'RCMS-1002', serial: 'SN-STB-449012', section: 'Repair', action: 'Repaired', person: 'Kasun Jayawardena', timestamp: iso(0, 10) },
-                { id: 'log3', deviceId: 'RCMS-1005', serial: '356988123456789', section: 'QC', action: 'Pass', person: 'Chathura Kumara', timestamp: iso(0, 11) },
-                { id: 'log4', deviceId: 'RCMS-1006', serial: 'SN-HG82-77610', section: 'QC', action: 'Fail', person: 'Chathura Kumara', timestamp: iso(0, 13) },
-                { id: 'log5', deviceId: 'RCMS-1007', serial: '210235HG82088', section: 'Cleaning', action: 'Cleaned', person: 'Malini Dias', timestamp: iso(0, 14) },
-                { id: 'log6', deviceId: 'RCMS-1009', serial: 'AX30-550192', section: 'Packing', action: 'Dispatched', person: 'Tharindu Rajapaksha', timestamp: iso(0, 15) },
-                { id: 'log7', deviceId: 'RCMS-1011', serial: '210235HG82999', section: 'Repair', action: 'Scrap', person: 'Nuwan Silva', timestamp: iso(1, 10) },
-                { id: 'log8', deviceId: 'RCMS-1013', serial: 'SN-STB-110220', section: 'Repair', action: 'Repaired', person: 'Kasun Jayawardena', timestamp: iso(2, 11) },
-                { id: 'log9', deviceId: 'RCMS-1014', serial: 'SN-HG82-33102', section: 'Repair', action: 'Repaired', person: 'Dilshan Fernando', timestamp: iso(3, 14) },
-                { id: 'log10', deviceId: 'RCMS-1015', serial: 'AX30-112233', section: 'Cleaning', action: 'Cleaned', person: 'Malini Dias', timestamp: iso(4, 9) },
-                { id: 'log11', deviceId: 'RCMS-1012', serial: '356911998877665', section: 'Repair', action: 'Scrap', person: 'Ruwan Bandara', timestamp: iso(5, 16) },
-                { id: 'log12', deviceId: 'RCMS-1010', serial: 'RK77412098', section: 'QC', action: 'Pass', person: 'Chathura Kumara', timestamp: iso(6, 12) }
-            ];
+            return [];
         }
 
         function logTask(device, section, action, personOverride = null) {
