@@ -66,14 +66,14 @@
             <!-- Auth Feedback Banner -->
             <div id="auth-feedback" class="hidden mx-6 mt-4 p-3 rounded-xl text-xs font-semibold border"></div>
 
-            <!-- PANEL A: SIGN IN (Strictly ONE login form) -->
+            <!-- PANEL A: SIGN IN (Production Login) -->
             <div id="auth-signin-panel" class="p-6 space-y-4">
                 <form id="signin-form" onsubmit="handleSignIn(event)" class="space-y-3.5">
                     <div>
                         <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">Email Address</label>
                         <div class="relative">
                             <i class="fa-regular fa-envelope absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                            <input id="signin-email" type="email" required placeholder="admin@rcms.local"
+                            <input id="signin-email" type="email" required placeholder="name@company.com"
                                 class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none">
                         </div>
                     </div>
@@ -93,40 +93,12 @@
                         Sign In to RCMS
                     </button>
                 </form>
-
-                <!-- Divider -->
-                <div class="relative py-1">
-                    <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
-                    <div class="relative flex justify-center"><span class="bg-white px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Demo / Preview Quick-Access</span></div>
-                </div>
-
-                <!-- 6-Role Quick-Access Buttons -->
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    <button type="button" onclick="demoLogin('Admin')" class="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-                        <i class="fa-solid fa-shield-halved text-indigo-400"></i> Admin
-                    </button>
-                    <button type="button" onclick="demoLogin('Supervisor')" class="py-2 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-                        <i class="fa-solid fa-clipboard-list"></i> Supervisor
-                    </button>
-                    <button type="button" onclick="demoLogin('Technician')" class="py-2 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-                        <i class="fa-solid fa-screwdriver-wrench"></i> Technician
-                    </button>
-                    <button type="button" onclick="demoLogin('QC Team')" class="py-2 px-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-                        <i class="fa-solid fa-check-double"></i> QC Team
-                    </button>
-                    <button type="button" onclick="demoLogin('Cleaning Team')" class="py-2 px-2 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-                        <i class="fa-solid fa-spray-can-sparkles"></i> Cleaning
-                    </button>
-                    <button type="button" onclick="demoLogin('Packing Team')" class="py-2 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-                        <i class="fa-solid fa-box-open"></i> Packing
-                    </button>
-                </div>
-                <p class="text-[10px] text-center text-slate-400">
-                    Demo credentials: <span class="font-mono font-semibold text-slate-600">admin@rcms.local</span> / <span class="font-mono font-semibold text-slate-600">rcms123</span>
+                <p class="text-[11px] text-center text-slate-400">
+                    Authorized personnel only. Contact your Administrator for account access.
                 </p>
             </div>
 
-            <!-- PANEL B: REGISTER ACCOUNT (Strictly ONE registration form) -->
+            <!-- PANEL B: REGISTER ACCOUNT (Requires Admin Approval) -->
             <div id="auth-register-panel" class="p-6 hidden">
                 <form id="register-account-form" onsubmit="handleRegisterAccount(event)" class="space-y-3">
                     <div>
@@ -141,7 +113,7 @@
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">Password</label>
-                        <input id="reg-user-password" type="password" required minlength="4" placeholder="Min. 4 characters"
+                        <input id="reg-user-password" type="password" required minlength="6" placeholder="Min. 6 characters"
                             class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 focus:outline-none">
                     </div>
                     <div>
@@ -155,15 +127,11 @@
                             <option value="Admin">Admin</option>
                         </select>
                     </div>
-                    <label class="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
-                        <input id="reg-auto-activate" type="checkbox" class="accent-indigo-600">
-                        <span>Auto-activate immediately (Demo Mode only)</span>
-                    </label>
                     <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md transition">
                         Submit Registration Request
                     </button>
                     <p class="text-[11px] text-center text-slate-400">
-                        New accounts require Admin approval under <strong>User Management</strong> unless auto-activated.
+                        All new accounts require Admin approval under <strong>User Management</strong> before signing in.
                     </p>
                 </form>
             </div>
@@ -200,9 +168,9 @@
                         class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white focus:outline-none">
                     </select>
                 </div>
-                <button onclick="resetDemoData()" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-rotate-left"></i> Reset Demo Data
-                </button>
+                <div class="text-[10px] text-center text-slate-500 font-semibold py-1">
+                    <i class="fa-solid fa-shield-halved text-emerald-500 mr-1"></i> Production Mode · Live Sync
+                </div>
             </div>
         </aside>
 
@@ -274,14 +242,11 @@
                     <video id="camera-video" autoplay playsinline class="w-full h-full object-cover hidden"></video>
                     <div id="camera-sim-view" class="text-center text-slate-300 p-4">
                         <i class="fa-solid fa-barcode text-5xl text-indigo-400 mb-2"></i>
-                        <p class="text-xs font-semibold">Simulated Scanner Ready</p>
-                        <p class="text-[11px] text-slate-400 mt-1">Real camera requires HTTPS outside an iframe sandbox.</p>
+                        <p class="text-xs font-semibold">Camera Unavailable</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Allow camera permission over HTTPS to scan live barcodes.</p>
                     </div>
                     <div class="absolute inset-x-8 top-1/2 h-0.5 bg-rose-500 shadow-[0_0_8px_#f43f5e]"></div>
                 </div>
-                <button onclick="triggerSimulatedScan()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-bolt"></i> Simulate Barcode / IMEI Scan
-                </button>
             </div>
         </div>
     </div>
@@ -461,7 +426,6 @@
             { id: 'r7', name: 'Generic 15-Digit IMEI', type: 'regex', pattern: '^[0-9]{15}$', category: 'Mobile / LTE Device', brand: 'Generic', model: 'IMEI Verified', priority: 99, enabled: true }
         ];
 
-        // 7 Pre-seeded Demo Users (including 1 Pending registration)
         const DEFAULT_USERS = [
             { id: 'u1', name: 'Saman Wickramasinghe', email: 'admin@rcms.local', password: 'rcms123', role: 'Admin', status: 'Active' },
             { id: 'u2', name: 'Nadeesha Perera', email: 'supervisor@rcms.local', password: 'rcms123', role: 'Supervisor', status: 'Active' },
@@ -472,7 +436,6 @@
             { id: 'u7', name: 'Pradeep Jayasinghe', email: 'pradeep.new@rcms.local', password: 'rcms123', role: 'Technician', status: 'Pending' }
         ];
 
-        // 15 Realistic Pre-Seeded Devices
         function getDefaultDevices() {
             return [
                 { id: 'RCMS-1001', serial: '210235HG82001', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', customer: 'LankaCom Corp', priority: 'High', issue: 'No power LED after lightning', reportedFault: 'No Power', stage: 'Repair', filterResult: 'FF', tech: 'Nuwan Silva', faults: ['No Power'], solutions: ['Power IC Replaced'], reworkCount: 0, qcNotes: '', scrapReason: '', scrapNotes: '', intakeDate: '2026-12-27' },
@@ -625,13 +588,6 @@
             pushStateToSupabase();
         }
 
-        function resetDemoData() {
-            localStorage.removeItem(STORAGE_KEY);
-            loadState();
-            showToast('Demo data reset to factory defaults (15 devices, 7 users).', 'info');
-            renderCurrentView();
-        }
-
         // ---------- HELPERS ----------
         function showToast(msg, type = 'info') {
             const colors = {
@@ -675,7 +631,7 @@
             return `RCMS-${max + 1}`;
         }
 
-        // ---------- 1. AUTHENTICATION LOGIC (Global inline handlers) ----------
+        // ---------- 1. AUTHENTICATION LOGIC (Production) ----------
         window.switchAuthTab = function(tab) {
             const signinPanel = document.getElementById('auth-signin-panel');
             const regPanel = document.getElementById('auth-register-panel');
@@ -717,11 +673,11 @@
             const password = document.getElementById('signin-password').value;
             const user = state.users.find(u => u.email.toLowerCase() === email);
             if (!user || user.password !== password) {
-                showAuthFeedback('Invalid email or password. Try admin@rcms.local / rcms123 or use Demo Quick-Access.');
+                showAuthFeedback('Invalid email or password. Please check your credentials and try again.');
                 return;
             }
             if (user.status === 'Pending') {
-                showAuthFeedback('Your account is Pending Admin Approval. Sign in as Admin to approve it under User Management.');
+                showAuthFeedback('Your account is Pending Admin Approval. Contact your Administrator to activate it.');
                 return;
             }
             if (user.status === 'Disabled') {
@@ -737,7 +693,6 @@
             const email = document.getElementById('reg-user-email').value.trim().toLowerCase();
             const password = document.getElementById('reg-user-password').value;
             const role = document.getElementById('reg-user-role').value;
-            const autoActivate = document.getElementById('reg-auto-activate').checked;
 
             if (state.users.some(u => u.email.toLowerCase() === email)) {
                 showAuthFeedback('An account with this email already exists.');
@@ -746,21 +701,12 @@
             state.users.unshift({
                 id: 'u' + Date.now(),
                 name, email, password, role,
-                status: autoActivate ? 'Active' : 'Pending'
+                status: 'Pending'
             });
             saveState();
             e.target.reset();
             switchAuthTab('signin');
-            if (autoActivate) {
-                showAuthFeedback(`Account created & auto-activated for ${name} (${role}). You can sign in now.`, false);
-            } else {
-                showAuthFeedback(`Registration submitted! "${name}" is now Pending Admin Approval.`, false);
-            }
-        }
-
-        function demoLogin(role) {
-            const match = state.users.find(u => u.role === role && u.status === 'Active');
-            enterApp(role, match ? match.name : `Demo ${role}`);
+            showAuthFeedback(`Registration submitted! "${name}" is now Pending Admin Approval.`, false);
         }
 
         function enterApp(role, userName) {
@@ -866,6 +812,32 @@
         }
 
         // ---------- 2. GLOBAL & PER-SECTION SERIAL FINDER ----------
+        function globalFindSerial(query) {
+            const q = (query || '').trim().toLowerCase();
+            if (!q) return;
+            const matches = state.devices.filter(d =>
+                (d.serial || '').toLowerCase().includes(q) ||
+                (d.id || '').toLowerCase().includes(q)
+            );
+            const body = document.getElementById('global-find-body');
+            if (!matches.length) {
+                body.innerHTML = `<div class="text-center py-6 text-slate-500 text-xs"><i class="fa-solid fa-magnifying-glass text-2xl text-slate-300 mb-2 block"></i>No device found matching <strong>${query}</strong>.</div>`;
+            } else {
+                body.innerHTML = matches.slice(0, 8).map(d => `
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                        <div>
+                            <div class="font-mono font-bold text-xs text-slate-900">${d.serial} <span class="text-slate-400">(${d.id})</span></div>
+                            <div class="text-[11px] text-slate-500">${d.category} · ${d.brand} ${d.model} · Tech: ${d.tech || 'Unassigned'}</div>
+                        </div>
+                        ${stageBadge(d.stage)}
+                    </div>
+                `).join('');
+            }
+            const modal = document.getElementById('global-find-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
         function toggleSelectDevice(id, checked) {
             if (checked) {
                 if (!state.selectedIds.includes(id)) state.selectedIds.push(id);
@@ -1245,6 +1217,7 @@
                 </div>
             `;
         }
+
         // ---------- 3. DASHBOARD (Main, Hourly, Weekly & Section-by-Person) ----------
         function setDashboardTab(tab) {
             state.dashboardTab = tab;
@@ -1268,7 +1241,6 @@
             };
             const ownSection = roleSectionMap[state.currentRole] || null;
 
-            // Strict scoping: Only Admin sees all sections & all people. Everyone else sees ONLY their own data.
             const scopedLogs = isAdmin
                 ? state.taskLogs
                 : state.taskLogs.filter(l => l.person === activePerson && (!ownSection || l.section === ownSection));
@@ -1535,8 +1507,6 @@
                 </div>
             `;
 
-            // Render Charts safely
-            Object.values(chartInstances).forEach(c => c.destroy());
             const stages = ['Filtering', 'Repair', 'QC', 'Cleaning', 'Packing', 'Scrap', 'Completed'];
             chartInstances.pipeline = new Chart(document.getElementById('chart-pipeline'), {
                 type: 'bar',
@@ -1583,11 +1553,10 @@
             return null;
         }
 
-        // ---------- 5. DEVICE INTAKE (Camera/USB/Manual + Auto-ID + Default Fault Chips) ----------
+        // ---------- 5. DEVICE INTAKE ----------
         function renderRegister() {
             const q = state.sectionSearch.register || '';
             const matches = q ? state.devices.filter(d => matchesDeviceQuery(d, q)) : [];
-            const samples = ['210235HG82012', 'RK992011', '356944556677881', 'AX30-7741'];
 
             document.getElementById('main-content').innerHTML = `
                 <div class="max-w-3xl mx-auto">
@@ -1622,7 +1591,7 @@
                                 <span id="reg-damaged-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold uppercase shrink-0">No-Serial Mode</span>
                             </label>
 
-                            <!-- Region Selector & Live Temp ID Preview (shown in No-Serial Mode) -->
+                            <!-- Region Selector & Live Temp ID Preview -->
                             <div id="reg-region-wrap" class="hidden p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
                                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                                     <div>
@@ -1655,15 +1624,9 @@
                                 </div>
                             </div>
 
-                            <!-- Serial Number / IMEI with Quick-Test & Auto-ID Badge -->
+                            <!-- Serial Number / IMEI -->
                             <div>
-                                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-                                    <label class="block text-xs font-bold uppercase text-slate-600">Serial Number / IMEI <span id="reg-serial-req">*</span></label>
-                                    <div class="flex flex-wrap items-center gap-1">
-                                        <span class="text-[10px] text-slate-400 mr-1">Quick test:</span>
-                                        ${samples.map(s => `<button type="button" onclick="applySerialToIntake('${s}')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 text-[10px] font-mono font-bold">${s}</button>`).join('')}
-                                    </div>
-                                </div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Serial Number / IMEI <span id="reg-serial-req">*</span></label>
                                 <div class="relative">
                                     <i class="fa-solid fa-barcode absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
                                     <input id="reg-serial" type="text" required oninput="handleIntakeSerialInput(this.value)" placeholder="Focus here & scan USB barcode or type serial..."
@@ -1707,7 +1670,7 @@
                                 </div>
                             </div>
 
-                            <!-- Priority & Optional Immediate Tech Assignment (for No-Serial Mode) -->
+                            <!-- Priority & Optional Immediate Tech Assignment -->
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Priority</label>
@@ -1726,7 +1689,7 @@
                                 </div>
                             </div>
 
-                            <!-- Reported / Initial Fault Chips (Pre-selected as default in Repair) -->
+                            <!-- Reported / Initial Fault Chips -->
                             <div>
                                 <div class="flex items-center justify-between mb-1.5">
                                     <label class="block text-xs font-bold uppercase text-slate-600">Reported / Initial Fault(s) <span class="text-[10px] normal-case font-semibold text-slate-400">(pre-selected as default in Repair)</span></label>
@@ -1798,13 +1761,6 @@
             }
         }
 
-        function applySerialToIntake(serial) {
-            const inp = document.getElementById('reg-serial');
-            if (!inp) return;
-            inp.value = serial;
-            handleIntakeSerialInput(serial);
-        }
-
         function renderRegisterFaultChips() {
             const wrap = document.getElementById('register-fault-chips');
             const cnt = document.getElementById('reg-fault-count');
@@ -1847,7 +1803,6 @@
             const assignedTech = isDamaged ? (document.getElementById('reg-assign-tech')?.value || null) : null;
             const today = new Date().toISOString().slice(0, 10);
 
-            // Bulk No-Serial Count Entry (Unlimited) with Model Selection
             if (isDamaged) {
                 const countVal = Math.max(1, parseInt(document.getElementById('reg-no-serial-count')?.value, 10) || 1);
                 const modelVal = (document.getElementById('reg-no-serial-model')?.value || 'General|Unknown Model').split('|');
@@ -1914,7 +1869,7 @@
                 stage: targetStage,
                 filterResult,
                 tech: null,
-                faults: selectedFaults, // Pre-selected default in Repair!
+                faults: selectedFaults,
                 solutions: [],
                 reworkCount: 0,
                 qcNotes: '',
@@ -2139,7 +2094,6 @@
             renderRegister();
         }
 
-        // Camera Scanner Modal (Live vs Simulated banner)
         async function openCameraModal() {
             const modal = document.getElementById('camera-modal');
             const banner = document.getElementById('camera-status-banner');
@@ -2162,8 +2116,8 @@
             } catch (err) {
                 video.classList.add('hidden');
                 sim.classList.remove('hidden');
-                banner.className = 'text-xs font-bold px-3 py-2 rounded-xl border bg-indigo-50 text-indigo-800 border-indigo-200 flex items-center gap-2';
-                banner.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Simulated Mode (Camera blocked by iframe or HTTP)';
+                banner.className = 'text-xs font-bold px-3 py-2 rounded-xl border bg-rose-50 text-rose-800 border-rose-200 flex items-center gap-2';
+                banner.innerHTML = '<i class="fa-solid fa-video-slash"></i> Camera unavailable — check browser HTTPS permission';
             }
         }
 
@@ -2172,15 +2126,7 @@
             closeModal('camera-modal');
         }
 
-        function triggerSimulatedScan() {
-            const pool = ['210235HG82' + Math.floor(100 + Math.random() * 899), 'SN-STB-' + Math.floor(100000 + Math.random() * 899999), '3569' + Math.floor(10000000000 + Math.random() * 89999999999)];
-            const picked = pool[Math.floor(Math.random() * pool.length)];
-            closeCameraModal();
-            applySerialToIntake(picked);
-            showToast(`Scanned serial: ${picked}`, 'success');
-        }
-
-        // ---------- 6. INITIAL FILTERING (NFF / FF) ----------
+        // ---------- 6. INITIAL FILTERING (Legacy View) ----------
         function renderFiltering() {
             const allList = state.devices.filter(d => d.stage === 'Filtering');
             const q = state.sectionSearch.filtering || '';
@@ -2206,10 +2152,6 @@
                                     </div>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">${d.priority}</span>
                                 </div>
-                                ${(d.faults?.length || d.reportedFault) ? `
-                                    <div class="mt-2.5 flex flex-wrap gap-1">
-                                        ${(d.faults?.length ? d.faults : d.reportedFault.split(',')).map(f => `<span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-bold"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${f.trim()}</span>`).join('')}
-                                    </div>` : ''}
                                 <p class="mt-2 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100"><strong>Issue Notes:</strong> ${d.issue}</p>
                             </div>
                             <div class="grid grid-cols-2 gap-2">
@@ -2305,6 +2247,7 @@
                             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
                                 <div class="flex items-start gap-2.5">
                                     <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-1 accent-indigo-600 rounded">
+                                    <div>
                                         <div class="flex flex-wrap items-center gap-2">
                                             <span class="font-mono font-extrabold text-sm text-slate-900">${d.serial}</span>
                                             <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">${d.id}</span>
@@ -2315,7 +2258,6 @@
                                         ${d.qcNotes ? `<div class="mt-1 text-[11px] text-rose-700 font-semibold"><i class="fa-solid fa-rotate-left mr-1"></i>QC Note: ${d.qcNotes}</div>` : ''}
                                     </div>
                                 </div>
-                                <!-- Assigned Technician Display & Lock Rule -->
                                 <div class="shrink-0">
                                     ${isAdmin || (isSupervisor && !d.tech) ? `
                                         <select onchange="assignTech('${d.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-800 focus:outline-none">
@@ -2332,7 +2274,6 @@
                             </div>
 
                             ${d.serialDamaged ? `
-                            <!-- Technician Recovered Serial / IMEI Entry -->
                             <div class="bg-amber-50 border border-amber-300 rounded-xl p-3 flex flex-wrap items-center gap-2">
                                 <span class="text-[11px] font-extrabold text-amber-900 uppercase"><i class="fa-solid fa-barcode mr-1"></i> Enter Recovered Serial / IMEI:</span>
                                 <input id="recover-serial-${d.id}" type="text" placeholder="Type or scan internal Serial / IMEI..."
@@ -2342,7 +2283,6 @@
                                 </button>
                             </div>` : ''}
 
-                            <!-- Faults & Solutions Dropdowns -->
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
                                 <div class="bg-rose-50/60 border border-rose-200 rounded-xl p-3 space-y-2">
                                     <label class="block text-[11px] font-extrabold uppercase text-rose-700">Faulty List</label>
@@ -2375,7 +2315,6 @@
                                 </div>
                             </div>
 
-                            <!-- Per-Task Submit Buttons -->
                             <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
                                 <button type="button" onclick="openScrapModal('${d.id}')" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5">
                                     <i class="fa-solid fa-trash-can"></i> Scrap / BER
@@ -2418,9 +2357,7 @@
         function assignTech(id, tech) {
             const dev = state.devices.find(d => d.id === id);
             if (!dev) return;
-
             if (state.currentRole === 'Admin') {
-                // Admin can freely assign, reassign, or unassign
                 dev.tech = tech || null;
             } else if (state.currentRole === 'Supervisor') {
                 if (dev.tech) {
@@ -2433,7 +2370,6 @@
                 showToast('Access Denied: Only an Admin or Supervisor can assign devices.', 'error');
                 return;
             }
-
             saveState();
             showToast(`Assigned ${dev.serial} to ${dev.tech || 'Unassigned'}.`, 'info');
             renderCurrentView();
@@ -2871,7 +2807,6 @@
                         <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"><i class="fa-solid fa-plus mr-1"></i> Save Rule</button>
                     </form>
 
-                    <!-- Live Rule Tester -->
                     <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-sm space-y-3">
                         <h3 class="font-bold text-sm flex items-center gap-2"><i class="fa-solid fa-flask text-indigo-400"></i> Live Rule Tester</h3>
                         <input id="live-rule-test" type="text" oninput="runLiveRuleTest(this.value)" placeholder="Paste serial or IMEI..." class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-mono text-white focus:outline-none focus:border-indigo-500">
