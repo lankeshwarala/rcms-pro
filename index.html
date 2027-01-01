@@ -416,24 +416,10 @@
             return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
         }
 
-        const DEFAULT_AUTO_ID_RULES = [
-            { id: 'r1', name: 'Huawei ONT (210235)', type: 'prefix', pattern: '210235', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', priority: 1, enabled: true },
-            { id: 'r2', name: 'Huawei Fiber HG82', type: 'prefix', pattern: 'SN-HG82', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245Q2', priority: 2, enabled: true },
-            { id: 'r3', name: 'Ruckus AP (Regex)', type: 'regex', pattern: '^RK[0-9]{4,}', category: 'Access Point', brand: 'Ruckus', model: 'R550 Unleashed', priority: 3, enabled: true },
-            { id: 'r4', name: 'TP-Link AX30', type: 'contains', pattern: 'AX30', category: 'Wi-Fi Router', brand: 'TP-Link', model: 'Archer AX3000', priority: 4, enabled: true },
-            { id: 'r5', name: 'Dialog / Peo STB', type: 'prefix', pattern: 'SN-STB', category: 'Set-Top Box', brand: 'ZTE', model: 'ZXV10 B860H', priority: 5, enabled: true },
-            { id: 'r6', name: 'Samsung IMEI (3569)', type: 'prefix', pattern: '3569', category: 'Smartphone', brand: 'Samsung', model: 'Galaxy A54', priority: 6, enabled: true },
-            { id: 'r7', name: 'Generic 15-Digit IMEI', type: 'regex', pattern: '^[0-9]{15}$', category: 'Mobile / LTE Device', brand: 'Generic', model: 'IMEI Verified', priority: 99, enabled: true }
-        ];
+        const DEFAULT_AUTO_ID_RULES = [];
 
         const DEFAULT_USERS = [
-            { id: 'u1', name: 'Saman Wickramasinghe', email: 'admin@rcms.local', password: 'rcms123', role: 'Admin', status: 'Active' },
-            { id: 'u2', name: 'Nadeesha Perera', email: 'supervisor@rcms.local', password: 'rcms123', role: 'Supervisor', status: 'Active' },
-            { id: 'u3', name: 'Nuwan Silva', email: 'tech@rcms.local', password: 'rcms123', role: 'Technician', status: 'Active' },
-            { id: 'u4', name: 'Chathura Kumara', email: 'qc@rcms.local', password: 'rcms123', role: 'QC Team', status: 'Active' },
-            { id: 'u5', name: 'Malini Dias', email: 'cleaning@rcms.local', password: 'rcms123', role: 'Cleaning Team', status: 'Active' },
-            { id: 'u6', name: 'Tharindu Rajapaksha', email: 'packing@rcms.local', password: 'rcms123', role: 'Packing Team', status: 'Active' },
-            { id: 'u7', name: 'Pradeep Jayasinghe', email: 'pradeep.new@rcms.local', password: 'rcms123', role: 'Technician', status: 'Pending' }
+            { id: 'u1', name: 'Lahiru Lankeshwara', email: 'admin@rcms.local', password: 'rcms123', role: 'Admin', status: 'Active' }
         ];
 
         function getDefaultDevices() {
@@ -2797,7 +2783,7 @@
                                         <button onclick="deleteRule('${r.id}')" class="text-rose-600 hover:text-rose-800 font-bold"><i class="fa-solid fa-trash"></i></button>
                                     </td>
                                 </tr>
-                            `).join('')}
+                            `).join('') || `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">No Auto-ID rules yet. Add one above.</td></tr>`}
                         </tbody>
                     </table>
                 </div>
