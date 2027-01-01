@@ -268,17 +268,33 @@
             : null;
         let sbReady = false;
 
+        async function fetchAllRows(table, orderCol = null) {
+            const pageSize = 1000;
+            let all = [];
+            let from = 0;
+            while (true) {
+                let query = sb.from(table).select('*').range(from, from + pageSize - 1);
+                if (orderCol) query = query.order(orderCol, { ascending: false });
+                const { data, error } = await query;
+                if (error || !Array.isArray(data) || data.length === 0) break;
+                all = all.concat(data);
+                if (data.length < pageSize) break;
+                from += pageSize;
+            }
+            return all;
+        }
+
         async function syncFromSupabase() {
             if (!sb) return;
             try {
-                const [devRes, userRes, logRes] = await Promise.all([
-                    sb.from('rcms_devices').select('*'),
+                const [devData, userRes, logRes] = await Promise.all([
+                    fetchAllRows('rcms_devices'),
                     sb.from('rcms_users').select('*'),
                     sb.from('rcms_task_logs').select('*').order('timestamp', { ascending: false }).limit(500)
                 ]);
 
-                if (!devRes.error && Array.isArray(devRes.data) && devRes.data.length > 0) {
-                    state.devices = devRes.data.map(r => ({
+                if (devData.length > 0) {
+                    state.devices = devData.map(r => ({
                         id: r.id, serial: r.serial, serialDamaged: !!r.serial_damaged, noSerialScrap: !!r.no_serial_scrap,
                         category: r.category || '', brand: r.brand || 'General', model: r.model || '',
                         customer: r.customer || 'Walk-in / Internal', priority: r.priority || 'Normal',
