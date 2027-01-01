@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RCMS Pro — Repair Center Management System</title>
+    <title>RCMS — Repair Center Management System</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- FontAwesome Icons -->
@@ -359,17 +359,25 @@
 
         function subscribeSupabaseRealtime() {
             if (!sb || window._sbSubscribed) return;
+            // Skip WebSocket realtime inside restricted sandboxed iframes (Canvas preview)
+            if (window.location.protocol === 'about:' || window.location.protocol === 'data:' || window.location.origin === 'null') {
+                return;
+            }
             window._sbSubscribed = true;
-            sb.channel('rcms-live')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, () => syncFromSupabase())
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_task_logs' }, () => syncFromSupabase())
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_users' }, () => syncFromSupabase())
-                .subscribe();
+            try {
+                sb.channel('rcms-live')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, () => syncFromSupabase())
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_task_logs' }, () => syncFromSupabase())
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_users' }, () => syncFromSupabase())
+                    .subscribe();
+            } catch (err) {
+                console.warn('Supabase Realtime WebSocket skipped in this environment:', err);
+            }
         }
 
         // ---------- CONSTANTS & DEFAULTS ----------
         const STORAGE_KEY = 'rcms_pro_state_v2';
-        const TECHNICIANS = ['Nuwan Silva', 'Kasun Jayawardena', 'Dilshan Fernando', 'Ruwan Bandara'];
+        const TECHNICIANS = [];
 
         const DEFAULT_FAULTS = [
             'No Power', 'No Signal', 'Port Damaged', 'Indicator Faulty', 'Button Faulty',
@@ -436,7 +444,7 @@
             taskLogs: [],
             currentRole: null,
             currentUser: null,
-            currentTech: TECHNICIANS[0],
+            currentTech: '',
             currentView: 'dashboard',
             dashboardTab: 'main',
             personPeriod: 'day',
