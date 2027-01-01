@@ -602,15 +602,60 @@
             btn.innerHTML = show ? '<i class="fa-regular fa-eye-slash text-xs"></i>' : '<i class="fa-regular fa-eye text-xs"></i>';
         }
 
-        function handleSignIn(e) {
+        async function handleSignIn(e) {
             e.preventDefault();
             const email = document.getElementById('signin-email').value.trim().toLowerCase();
             const password = document.getElementById('signin-password').value;
-            const user = state.users.find(u => u.email.toLowerCase() === email);
-            if (!user || user.password !== password) { showAuthFeedback('Invalid email or password.'); return; }
-            if (user.status === 'Pending') { showAuthFeedback('Your account is Pending Admin Approval.'); return; }
-            if (user.status === 'Disabled') { showAuthFeedback('This account has been disabled by an Administrator.'); return; }
-            enterApp(user.role, user.name);
+            const submitButton = document.querySelector('#signin-form button[type="submit"]');
+
+            if (!sb) {
+                showAuthFeedback('Cannot connect to the database service. Please refresh and try again.');
+                return;
+            }
+
+            if (submitButton) {
+                submitButton.disabled = true;
+                submitButton.textContent = 'Checking account...';
+            }
+
+            try {
+                // Query the existing Supabase staff record at sign-in time.
+                // This avoids relying on a possibly stale localStorage user list.
+                const { data: user, error } = await sb
+                    .from('rcms_users')
+                    .select('id, name, email, password, role, status')
+                    .eq('email', email)
+                    .maybeSingle();
+
+                if (error) {
+                    console.error('RCMS sign-in database error:', error);
+                    showAuthFeedback('Database access failed while checking your account. Please contact the administrator.');
+                    return;
+                }
+
+                if (!user || user.password !== password) {
+                    showAuthFeedback('Invalid email or password.');
+                    return;
+                }
+                if (user.status !== 'Active') {
+                    showAuthFeedback(user.status === 'Pending'
+                        ? 'Your account is Pending Admin Approval.'
+                        : 'This account is not active. Please contact your Administrator.');
+                    return;
+                }
+
+                // Refresh the local user cache with the verified record only.
+                state.users = [user, ...state.users.filter(u => u.id !== user.id)];
+                enterApp(user.role, user.name);
+            } catch (err) {
+                console.error('RCMS sign-in failed:', err);
+                showAuthFeedback('Unable to contact the database. Check your connection and try again.');
+            } finally {
+                if (submitButton) {
+                    submitButton.disabled = false;
+                    submitButton.textContent = 'Sign In to RCMS';
+                }
+            }
         }
 
         function handleRegisterAccount(e) {
