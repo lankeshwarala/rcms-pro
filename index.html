@@ -276,7 +276,8 @@
                 let query = sb.from(table).select('*').range(from, from + pageSize - 1);
                 if (orderCol) query = query.order(orderCol, { ascending: false });
                 const { data, error } = await query;
-                if (error || !Array.isArray(data) || data.length === 0) break;
+                if (error) throw error;
+                if (!data || data.length === 0) break;
                 all = all.concat(data);
                 if (data.length < pageSize) break;
                 from += pageSize;
@@ -286,10 +287,12 @@
 
         async function syncFromSupabase() {
             if (!sb) return;
+            const { data: sess } = await sb.auth.getSession();
+            if (!sess.session) return;
             try {
                 const [devData, userRes, logRes] = await Promise.all([
                     fetchAllRows('rcms_devices'),
-                    sb.from('rcms_users').select('*'),
+                    sb.from('rcms_users').select('id,name,email,role,status,auth_id'),
                     sb.from('rcms_task_logs').select('*').order('timestamp', { ascending: false }).limit(500)
                 ]);
 
@@ -335,14 +338,18 @@
                         customer: d.customer || 'Walk-in / Internal', priority: d.priority || 'Normal',
                         issue: d.issue || '', reported_fault: d.reportedFault || '', stage: d.stage,
                         filter_result: d.filterResult || null, qc_source: d.qcSource || null, tech: d.tech || null,
+                        qc_person: d.qcPerson || null, cleaning_person: d.cleaningPerson || null, packing_accepted: !!d.packingAccepted,
                         faults: d.faults || [], solutions: d.solutions || [], rework_count: d.reworkCount || 0,
                         qc_notes: d.qcNotes || '', scrap_reason: d.scrapReason || '', scrap_notes: d.scrapNotes || '',
                         intake_date: d.intakeDate || new Date().toISOString().slice(0, 10), updated_at: new Date().toISOString()
                     }));
-                    await sb.from('rcms_devices').upsert(devRows, { onConflict: 'id' });
+                    const { error: devErr } = await sb.from('rcms_devices').upsert(devRows, { onConflict: 'id' });
+                    if (devErr) showToast('Device save failed: ' + devErr.message, 'error');
                 }
-                if (state.users.length) {
-                    await sb.from('rcms_users').upsert(state.users, { onConflict: 'id' });
+                if (state.currentRole === 'Admin' && state.users.length) {
+                    const users = state.users.map(({ password, ...u }) => u);
+                    const { error: userErr } = await sb.from('rcms_users').upsert(users, { onConflict: 'id' });
+                    if (userErr) showToast('User save failed: ' + userErr.message, 'error');
                 }
                 if (state.taskLogs.length) {
                     const latestLogs = state.taskLogs.slice(0, 20).map(l => ({
@@ -411,9 +418,7 @@
         ];
 
         const DEFAULT_AUTO_ID_RULES = [];
-        const DEFAULT_USERS = [
-            { id: 'u1', name: 'Administrator', email: 'admin@rcms.local', password: 'rcms123', role: 'Admin', status: 'Active' }
-        ];
+        const DEFAULT_USERS = [];
 
         function generateTempSerial(regionCode = 'CO') {
             const now = new Date();
@@ -606,63 +611,32 @@
             e.preventDefault();
             const email = document.getElementById('signin-email').value.trim().toLowerCase();
             const password = document.getElementById('signin-password').value;
-            const submitButton = document.querySelector('#signin-form button[type="submit"]');
-
-            if (!sb) {
-                showAuthFeedback('Cannot connect to the database service. Please refresh and try again.');
-                return;
-            }
-
-            if (submitButton) {
-                submitButton.disabled = true;
-                submitButton.textContent = 'Checking account...';
-            }
-
+            if (!sb) { showAuthFeedback('Cannot connect to the database service.'); return; }
+            const btn = document.querySelector('#signin-form button[type="submit"]');
+            btn.disabled = true;
             try {
-                // Verify credentials through the restricted PostgreSQL function.
-                // The browser never selects or receives the password column.
-                const { data: result, error } = await sb.rpc('rcms_login', {
-                    p_email: email,
-                    p_password: password
-                });
-
-                if (error) {
-                    console.error('RCMS login RPC error:', error);
-                    showAuthFeedback(`Database login error: ${error.message || error.code || 'Request failed'}`);
+                const { data: auth, error } = await sb.auth.signInWithPassword({ email, password });
+                if (error) { showAuthFeedback(error.message); return; }
+                const { data: user, error: pErr } = await sb.from('rcms_users')
+                    .select('id,name,email,role,status,auth_id').eq('auth_id', auth.user.id).single();
+                if (pErr || user.status !== 'Active') {
+                    await sb.auth.signOut();
+                    showAuthFeedback(pErr ? pErr.message : 'Account is not active.');
                     return;
                 }
-
-                if (!result || result.success !== true || !result.user) {
-                    showAuthFeedback(result?.message || 'Invalid email or password.');
-                    return;
-                }
-
-                const user = result.user;
-                state.users = [user, ...state.users.filter(u => u.id !== user.id)];
+                await syncFromSupabase();
                 enterApp(user.role, user.name);
             } catch (err) {
-                console.error('RCMS sign-in failed:', err);
-                showAuthFeedback('Unable to contact the database. Check your connection and try again.');
+                console.error(err);
+                showAuthFeedback('Unable to contact the database.');
             } finally {
-                if (submitButton) {
-                    submitButton.disabled = false;
-                    submitButton.textContent = 'Sign In to RCMS';
-                }
+                btn.disabled = false;
             }
         }
 
         function handleRegisterAccount(e) {
             e.preventDefault();
-            const name = document.getElementById('reg-user-name').value.trim();
-            const email = document.getElementById('reg-user-email').value.trim().toLowerCase();
-            const password = document.getElementById('reg-user-password').value;
-            const role = document.getElementById('reg-user-role').value;
-            if (state.users.some(u => u.email.toLowerCase() === email)) { showAuthFeedback('An account with this email already exists.'); return; }
-            state.users.unshift({ id: 'u' + Date.now(), name, email, password, role, status: 'Pending' });
-            saveState();
-            e.target.reset();
-            switchAuthTab('signin');
-            showAuthFeedback(`Registration submitted! "${name}" is now Pending Admin Approval.`, false);
+            showAuthFeedback('Please ask your Administrator to create your account.');
         }
 
         function enterApp(role, userName) {
@@ -689,6 +663,8 @@
         }
 
         function rcmsLogout() {
+            if (sb) sb.auth.signOut();
+            sbReady = false;
             state.currentRole = null; state.currentUser = null;
             document.getElementById('app-shell').classList.add('hidden');
             document.getElementById('auth-overlay').classList.remove('hidden');
@@ -1847,9 +1823,16 @@
                     <td class="px-4 py-3"><select onchange="const usr=state.users.find(x=>x.id==='${u.id}'); if(usr){ usr.role=this.value; saveState(); }" class="px-2 py-1 rounded-lg border text-xs">${Object.keys(ROLE_MENUS).map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
                     <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${u.status === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">${u.status}</span></td>
                     <td class="px-4 py-3 flex gap-2">${u.status !== 'Active' ? `<button onclick="const usr=state.users.find(x=>x.id==='${u.id}'); if(usr){ usr.status='Active'; saveState(); renderUserManagement(); }" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Approve</button>` : `<button onclick="const usr=state.users.find(x=>x.id==='${u.id}'); if(usr){ usr.status='Disabled'; saveState(); renderUserManagement(); }" class="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-bold">Disable</button>`}
-                    <button onclick="state.users=state.users.filter(x=>x.id!=='${u.id}'); saveState(); renderUserManagement();" class="text-rose-600 font-bold"><i class="fa-solid fa-trash"></i></button></td>
+                    <button onclick="deleteUser('${u.id}')" class="text-rose-600 font-bold"><i class="fa-solid fa-trash"></i></button></td>
                 </tr>`).join('')}</tbody>
             </table></div>`;
+        }
+
+        async function deleteUser(id) {
+            const { error } = await sb.from('rcms_users').delete().eq('id', id);
+            if (error) { showToast(error.message, 'error'); return; }
+            state.users = state.users.filter(x => x.id !== id);
+            saveState(); renderUserManagement();
         }
 
         // ---------- INIT ----------
