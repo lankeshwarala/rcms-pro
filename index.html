@@ -619,32 +619,25 @@
             }
 
             try {
-                // Query the existing Supabase staff record at sign-in time.
-                // This avoids relying on a possibly stale localStorage user list.
-                const { data: user, error } = await sb
-                    .from('rcms_users')
-                    .select('id, name, email, password, role, status')
-                    .eq('email', email)
-                    .maybeSingle();
+                // Verify credentials through the restricted PostgreSQL function.
+                // The browser never selects or receives the password column.
+                const { data: result, error } = await sb.rpc('rcms_login', {
+                    p_email: email,
+                    p_password: password
+                });
 
                 if (error) {
-                    console.error('RCMS sign-in database error:', error);
-                    showAuthFeedback('Database access failed while checking your account. Please contact the administrator.');
+                    console.error('RCMS login RPC error:', error);
+                    showAuthFeedback(`Database login error: ${error.message || error.code || 'Request failed'}`);
                     return;
                 }
 
-                if (!user || user.password !== password) {
-                    showAuthFeedback('Invalid email or password.');
-                    return;
-                }
-                if (user.status !== 'Active') {
-                    showAuthFeedback(user.status === 'Pending'
-                        ? 'Your account is Pending Admin Approval.'
-                        : 'This account is not active. Please contact your Administrator.');
+                if (!result || result.success !== true || !result.user) {
+                    showAuthFeedback(result?.message || 'Invalid email or password.');
                     return;
                 }
 
-                // Refresh the local user cache with the verified record only.
+                const user = result.user;
                 state.users = [user, ...state.users.filter(u => u.id !== user.id)];
                 enterApp(user.role, user.name);
             } catch (err) {
