@@ -12,6 +12,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <!-- SheetJS for Excel (.xlsx / .xls / .csv) Import & Template Download -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <!-- HTML5-QRCode for reliable cross-browser Barcode & QR scanning -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <!-- Supabase JS v2 Client -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Inter Font -->
@@ -116,24 +118,24 @@
                         <input id="reg-user-password" type="password" required minlength="6" placeholder="Min. 6 characters"
                             class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 focus:outline-none">
                     </div>
-                    <div>
-                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">Requested Role</label>
-                        <select id="reg-user-role" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:border-indigo-500 focus:outline-none">
-                            <option value="Technician">Technician</option>
-                            <option value="Supervisor">Supervisor</option>
-                            <option value="QC Team">QC Team</option>
-                            <option value="Cleaning Team">Cleaning Team</option>
-                            <option value="Packing Team">Packing Team</option>
-                            <option value="Admin">Admin</option>
-                        </select>
+    <!-- Camera Barcode Scanner Modal (Larger Viewfinder + Real Decoding) -->
+    <div id="camera-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/90 backdrop-blur-sm p-3 sm:p-4">
+        <div class="w-full max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <span class="font-bold text-sm flex items-center gap-2"><i class="fa-solid fa-camera text-indigo-400"></i> Live Barcode / IMEI Scanner</span>
+                <button onclick="closeCameraModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="p-4 space-y-3">
+                <div id="camera-status-banner" class="text-xs font-bold px-3 py-2 rounded-xl border flex items-center gap-2"></div>
+                <div class="relative rounded-xl overflow-hidden bg-slate-950 min-h-[300px] sm:min-h-[360px] flex items-center justify-center">
+                    <div id="camera-reader" class="w-full"></div>
+                    <div id="camera-sim-view" class="hidden text-center text-slate-300 p-6">
+                        <i class="fa-solid fa-barcode text-5xl text-indigo-400 mb-2"></i>
+                        <p class="text-sm font-semibold">Camera Unavailable</p>
+                        <p class="text-xs text-slate-400 mt-1">Allow camera permission over HTTPS to scan live barcodes.</p>
                     </div>
-                    <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md transition">
-                        Submit Registration Request
-                    </button>
-                    <p class="text-[11px] text-center text-slate-400">
-                        All new accounts require Admin approval under <strong>User Management</strong> before signing in.
-                    </p>
-                </form>
+                </div>
+                <p class="text-[11px] text-center text-slate-500">Hold the barcode steady inside the frame — it will auto-fill the Serial / IMEI and run Auto-ID immediately.</p>
             </div>
         </div>
     </div>
@@ -296,7 +298,7 @@
                     sb.from('rcms_task_logs').select('*').order('timestamp', { ascending: false }).limit(500)
                 ]);
 
-                if (!devRes.error && Array.isArray(devRes.data) && devRes.data.length > 0) {
+                if (!devRes.error && Array.isArray(devRes.data)) {
                     state.devices = devRes.data.map(r => ({
                         id: r.id, serial: r.serial, serialDamaged: !!r.serial_damaged, noSerialScrap: !!r.no_serial_scrap,
                         category: r.category || '', brand: r.brand || 'General', model: r.model || '',
@@ -311,7 +313,7 @@
                 if (!userRes.error && Array.isArray(userRes.data) && userRes.data.length > 0) {
                     state.users = userRes.data;
                 }
-                if (!logRes.error && Array.isArray(logRes.data) && logRes.data.length > 0) {
+                if (!logRes.error && Array.isArray(logRes.data)) {
                     state.taskLogs = logRes.data.map(l => ({
                         id: l.id, deviceId: l.device_id, serial: l.serial,
                         section: l.section, action: l.action, person: l.person, timestamp: l.timestamp
@@ -359,33 +361,32 @@
 
         function subscribeSupabaseRealtime() {
             if (!sb || window._sbSubscribed) return;
+            // Skip WebSocket realtime inside restricted preview sandboxes (like Canvas)
+            const host = (window.location.hostname || '').toLowerCase();
+            const isLocalOrLive = host.endsWith('github.io') || host === 'localhost' || host === '127.0.0.1';
+            if (!isLocalOrLive && window.location.protocol !== 'file:') {
+                return;
+            }
             window._sbSubscribed = true;
-            sb.channel('rcms-live')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, () => syncFromSupabase())
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_task_logs' }, () => syncFromSupabase())
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_users' }, () => syncFromSupabase())
-                .subscribe();
+            try {
+                sb.channel('rcms-live')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, () => syncFromSupabase())
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_task_logs' }, () => syncFromSupabase())
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_users' }, () => syncFromSupabase())
+                    .subscribe();
+            } catch (err) {
+                console.warn('Supabase Realtime WebSocket skipped in this environment:', err);
+            }
         }
 
-        // ---------- CONSTANTS & DEFAULTS ----------
+        // ---------- CORE CONSTANTS & STATE ----------
         const STORAGE_KEY = 'rcms_pro_state_v2';
-        const TECHNICIANS = ['Nuwan Silva', 'Kasun Jayawardena', 'Dilshan Fernando', 'Ruwan Bandara'];
-
-        const DEFAULT_FAULTS = [
-            'No Power', 'No Signal', 'Port Damaged', 'Indicator Faulty', 'Button Faulty',
-            'Wi-Fi Faulty', 'Video Faulty', 'Audio Faulty', 'Voice Faulty', 'Overheating', 'Bootloop'
-        ];
-        const DEFAULT_SOLUTIONS = [
-            'Power IC Replaced', 'Signal IC Replaced', 'Crystal Replaced', 'Capacitor Replaced',
-            'Resistor Replaced', 'Indicator Replaced', 'USB Port Replaced', 'HDMI Port Replaced',
-            'AV Port Replaced', 'Voice Port Replaced', 'LAN/WAN Port Replaced', 'Antenna Port Replaced',
-            'LNB Replaced', 'Firmware Reflashed'
-        ];
-        const SCRAP_REASONS = [
-            'Mainboard Burned / Shorted', 'Water / Liquid Corrosion', 'Repair Cost Exceeds Value (BER)',
-            'Cracked PCB / Physical Damage', 'Obsolete / Parts Unavailable', 'CPU / BGA Dead'
-        ];
-
+        function getTechnicians() {
+            const activeTechs = (state.users || [])
+                .filter(u => u.role === 'Technician' && u.status === 'Active')
+                .map(u => u.name);
+            return activeTechs;
+        }
         const REGIONS = [
             { code: 'CO', name: 'Colombo' },
             { code: 'KD', name: 'Kandy' },
@@ -398,14 +399,99 @@
             { code: 'MA', name: 'Matara' },
             { code: 'BA', name: 'Badulla' }
         ];
+        const SCRAP_REASONS = [
+            'Mainboard Burnt / Liquid Damage',
+            'CPU / SoC Short Circuit',
+            'Parts Obsolete / Unavailable',
+            'Repair Cost Exceeds Device Value',
+            'Severe Physical / Frame Damage'
+        ];
+        const MENU_ITEMS = [
+            { id: 'dashboard', label: 'Dashboard', icon: 'fa-chart-pie', title: 'Dashboard', sub: 'Live overview of repair center operations' },
+            { id: 'register', label: 'Device Intake', icon: 'fa-barcode', title: 'Device Intake & Filtering (NFF / FF)', sub: 'Register with Auto-ID and route directly to Repair (FF) or Cleaning (NFF)' },
+            { id: 'repair', label: 'Repair Section', icon: 'fa-screwdriver-wrench', title: 'Repair Workbench', sub: 'Allocate technicians, apply fault/solution chips, or mark BER/Scrap' },
+            { id: 'qc', label: 'QC Inspection', icon: 'fa-check-double', title: 'Quality Control (QC)', sub: 'Verify repaired and cleaned devices before Packing' },
+            { id: 'cleaning', label: 'Cleaning Section', icon: 'fa-spray-can-sparkles', title: 'Cleaning & Refurbish', sub: 'Clean and sanitize devices before QC Inspection' },
+            { id: 'packing', label: 'Packing & Labels', icon: 'fa-box-open', title: 'Packing & Dispatch', sub: 'Print dispatch labels and complete orders' },
+            { id: 'scrap', label: 'Scrap / BER', icon: 'fa-trash-can', title: 'Scrap / BER Queue', sub: 'Beyond Economic Repair disposal tracking & recovery' },
+            { id: 'reports', label: 'Reports & Export', icon: 'fa-file-csv', title: 'Reports & Export', sub: 'Filter ledger and export CSV / Print reports' },
+            { id: 'autoid', label: 'Auto-ID Rules', icon: 'fa-wand-magic-sparkles', title: 'Auto-ID Rule Engine', sub: 'Automatically detect Category, Brand & Model from Serial/IMEI' },
+            { id: 'users', label: 'User Management', icon: 'fa-users-gear', title: 'User Management', sub: 'Approve staff accounts and manage roles' }
+        ];
+        const ROLE_MENUS = {
+            'Admin': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports', 'autoid', 'users'],
+            'Supervisor': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports'],
+            'Technician': ['dashboard', 'repair', 'scrap', 'reports'],
+            'QC Team': ['dashboard', 'qc', 'reports'],
+            'Cleaning Team': ['dashboard', 'cleaning', 'reports'],
+            'Packing Team': ['dashboard', 'packing', 'reports']
+        };
+
+        const DEFAULT_FAULTS = ['No Power', 'No Signal', 'Port Damaged', 'Indicator Faulty', 'Button Faulty', 'Wi-Fi Faulty', 'Video Faulty', 'Audio Faulty'];
+        const DEFAULT_SOLUTIONS = ['Power IC Replaced', 'HDMI Port Replaced', 'Firmware Flashed', 'Capacitor Replaced', 'Board Cleaned & Resoldered', 'Antenna Replaced', 'NFF Verified'];
+        const DEFAULT_USERS = [
+            { id: 'u1', name: 'Lahiru Lankeshwara', email: 'admin@rcms.local', password: 'rcms123', role: 'Admin', status: 'Active' }
+        ];
+        const DEFAULT_AUTO_ID_RULES = [
+            { id: 'r1', name: 'Huawei ONT', type: 'prefix', pattern: '210235', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', priority: 1, enabled: true },
+            { id: 'r2', name: 'Ruckus AP', type: 'prefix', pattern: 'RK', category: 'Access Point', brand: 'Ruckus', model: 'R550 Unleashed', priority: 2, enabled: true },
+            { id: 'r3', name: 'ZTE STB', type: 'prefix', pattern: 'SN-STB', category: 'Set-Top Box', brand: 'ZTE', model: 'ZXV10 B860H', priority: 3, enabled: true }
+        ];
+
+        let chartInstances = {};
+        let html5QrCode = null;
+
+        let state = {
+            currentRole: null,
+            currentUser: null,
+            currentTech: '',
+            currentView: 'dashboard',
+            dashboardTab: 'main',
+            personPeriod: 'day',
+            selectedIds: [],
+            scrapReasonFilter: '',
+            registerSelectedFaults: [],
+            excelPreviewRows: [],
+            sectionSearch: {},
+            sectionFilters: {
+                dashboard: { stage: '', status: '', dateFrom: '', dateTo: '' },
+                repair: { stage: '', status: '', dateFrom: '', dateTo: '', noSerialOnly: false, noSerialFault: '' },
+                qc: { stage: '', status: '', dateFrom: '', dateTo: '' },
+                cleaning: { stage: '', status: '', dateFrom: '', dateTo: '' },
+                packing: { stage: '', status: '', dateFrom: '', dateTo: '' },
+                scrap: { stage: '', status: '', dateFrom: '', dateTo: '' },
+                reports: { stage: '', status: '', dateFrom: '', dateTo: '' }
+            },
+            devices: [],
+            users: [...DEFAULT_USERS],
+            faults: [...DEFAULT_FAULTS],
+            solutions: [...DEFAULT_SOLUTIONS],
+            autoIdRules: [...DEFAULT_AUTO_ID_RULES],
+            taskLogs: []
+        };
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                if (Array.isArray(saved.devices)) state.devices = saved.devices;
+                if (Array.isArray(saved.users) && saved.users.length) state.users = saved.users;
+                if (Array.isArray(saved.faults) && saved.faults.length) state.faults = saved.faults;
+                if (Array.isArray(saved.solutions) && saved.solutions.length) state.solutions = saved.solutions;
+                if (Array.isArray(saved.autoIdRules) && saved.autoIdRules.length) state.autoIdRules = saved.autoIdRules;
+                if (Array.isArray(saved.taskLogs)) state.taskLogs = saved.taskLogs;
+            } catch (err) {
+                console.warn('Failed to load state from localStorage:', err);
+            }
+        }
 
         function generateTempSerial(regionCode = 'CO') {
             const now = new Date();
             const yy = String(now.getFullYear()).slice(-2);
             const mm = String(now.getMonth() + 1).padStart(2, '0');
             const dd = String(now.getDate()).padStart(2, '0');
-            const prefix = `${yy}${mm}${dd}${(regionCode || 'CO').toUpperCase()}`;
-
+            const prefix = `${yy}${mm}${dd}${regionCode}`;
             let maxSeq = 0;
             state.devices.forEach(d => {
                 if (d.serial && d.serial.startsWith(prefix)) {
@@ -416,128 +502,17 @@
             return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
         }
 
-        const DEFAULT_AUTO_ID_RULES = [
-            { id: 'r1', name: 'Huawei ONT (210235)', type: 'prefix', pattern: '210235', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245H', priority: 1, enabled: true },
-            { id: 'r2', name: 'Huawei Fiber HG82', type: 'prefix', pattern: 'SN-HG82', category: 'ONT / Router', brand: 'Huawei', model: 'HG8245Q2', priority: 2, enabled: true },
-            { id: 'r3', name: 'Ruckus AP (Regex)', type: 'regex', pattern: '^RK[0-9]{4,}', category: 'Access Point', brand: 'Ruckus', model: 'R550 Unleashed', priority: 3, enabled: true },
-            { id: 'r4', name: 'TP-Link AX30', type: 'contains', pattern: 'AX30', category: 'Wi-Fi Router', brand: 'TP-Link', model: 'Archer AX3000', priority: 4, enabled: true },
-            { id: 'r5', name: 'Dialog / Peo STB', type: 'prefix', pattern: 'SN-STB', category: 'Set-Top Box', brand: 'ZTE', model: 'ZXV10 B860H', priority: 5, enabled: true },
-            { id: 'r6', name: 'Samsung IMEI (3569)', type: 'prefix', pattern: '3569', category: 'Smartphone', brand: 'Samsung', model: 'Galaxy A54', priority: 6, enabled: true },
-            { id: 'r7', name: 'Generic 15-Digit IMEI', type: 'regex', pattern: '^[0-9]{15}$', category: 'Mobile / LTE Device', brand: 'Generic', model: 'IMEI Verified', priority: 99, enabled: true }
-        ];
-
-        const DEFAULT_USERS = [
-            { id: 'u1', name: 'Saman Wickramasinghe', email: 'admin@rcms.local', password: 'rcms123', role: 'Admin', status: 'Active' },
-            { id: 'u2', name: 'Nadeesha Perera', email: 'supervisor@rcms.local', password: 'rcms123', role: 'Supervisor', status: 'Active' },
-            { id: 'u3', name: 'Nuwan Silva', email: 'tech@rcms.local', password: 'rcms123', role: 'Technician', status: 'Active' },
-            { id: 'u4', name: 'Chathura Kumara', email: 'qc@rcms.local', password: 'rcms123', role: 'QC Team', status: 'Active' },
-            { id: 'u5', name: 'Malini Dias', email: 'cleaning@rcms.local', password: 'rcms123', role: 'Cleaning Team', status: 'Active' },
-            { id: 'u6', name: 'Tharindu Rajapaksha', email: 'packing@rcms.local', password: 'rcms123', role: 'Packing Team', status: 'Active' },
-            { id: 'u7', name: 'Pradeep Jayasinghe', email: 'pradeep.new@rcms.local', password: 'rcms123', role: 'Technician', status: 'Pending' }
-        ];
-
-        function getDefaultDevices() {
-            return [];
-        }
-
-        // ---------- STATE & ROLE PERMISSIONS ----------
-        let state = {
-            devices: [],
-            users: [],
-            faults: [],
-            solutions: [],
-            autoIdRules: [],
-            taskLogs: [],
-            currentRole: null,
-            currentUser: null,
-            currentTech: TECHNICIANS[0],
-            currentView: 'dashboard',
-            dashboardTab: 'main',
-            personPeriod: 'day',
-            sectionSearch: { dashboard: '', register: '', filtering: '', repair: '', qc: '', cleaning: '', packing: '', scrap: '', reports: '' },
-            sectionFilters: {
-                dashboard: { stage: '', status: '', dateFrom: '', dateTo: '' },
-                repair: { status: '', dateFrom: '', dateTo: '', noSerialOnly: false, noSerialFault: '' },
-                qc: { status: '', dateFrom: '', dateTo: '' },
-                cleaning: { status: '', dateFrom: '', dateTo: '' },
-                packing: { status: '', dateFrom: '', dateTo: '' },
-                scrap: { status: '', dateFrom: '', dateTo: '' },
-                reports: { stage: '', status: '', dateFrom: '', dateTo: '' }
-            },
-            registerSelectedFaults: [],
-            selectedIds: [],
-            excelPreviewRows: []
-        };
-        let chartInstances = {};
-        let cameraStream = null;
-
-        const MENU_ITEMS = [
-            { id: 'dashboard', label: 'Dashboard', icon: 'fa-chart-pie', title: 'Analytics Dashboard', sub: 'Live KPIs, pipeline charts, and quick serial lookup' },
-            { id: 'register', label: 'Device Intake', icon: 'fa-barcode', title: 'Device Intake & Filtering (NFF / FF)', sub: 'Register with Auto-ID and route directly to Repair (FF) or Cleaning (NFF)' },
-            { id: 'repair', label: 'Repair Section', icon: 'fa-screwdriver-wrench', title: 'Repair Workbench', sub: 'Allocate technicians, apply fault/solution chips, or mark BER/Scrap' },
-            { id: 'qc', label: 'QC Inspection', icon: 'fa-check-double', title: 'Quality Control (QC)', sub: 'Pass to Packing, or Reject back to Cleaning / Repair for rework' },
-            { id: 'cleaning', label: 'Cleaning Section', icon: 'fa-spray-can-sparkles', title: 'Cleaning & Sanitization', sub: 'Cosmetic inspection and port dusting before QC Inspection' },
-            { id: 'packing', label: 'Packing & Labels', icon: 'fa-box-open', title: 'Packing & Dispatch', sub: 'Print high-contrast courier labels and complete tickets' },
-            { id: 'scrap', label: 'Scrap / BER', icon: 'fa-trash-can', title: 'Scrap / BER Queue', sub: 'Beyond Economic Repair units, disposal tags, and recovery' },
-            { id: 'reports', label: 'Reports & Export', icon: 'fa-file-csv', title: 'Reports & CSV Export', sub: 'Searchable repair ledger with CSV and print reports' },
-            { id: 'autoid', label: 'Auto-ID Rules', icon: 'fa-wand-magic-sparkles', title: 'Device Auto-ID Rule Engine', sub: 'Configure prefix, contains, and regex rules for Serial / IMEI' },
-            { id: 'users', label: 'User Management', icon: 'fa-users-gear', title: 'User Account Management', sub: 'Approve pending registrations, edit roles, and manage staff' }
-        ];
-
-        const ROLE_MENUS = {
-            'Admin': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports', 'autoid', 'users'],
-            'Supervisor': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports'],
-            'Technician': ['dashboard', 'repair', 'scrap', 'reports'],
-            'QC Team': ['dashboard', 'qc', 'reports'],
-            'Cleaning Team': ['dashboard', 'cleaning', 'reports'],
-            'Packing Team': ['dashboard', 'packing', 'reports']
-        };
-
-        // ---------- PERSISTENCE ----------
-        function getDefaultTaskLogs() {
-            return [];
-        }
-
-        function logTask(device, section, action, personOverride = null) {
-            const person = personOverride || state.currentUser || state.currentTech || state.currentRole || 'Unknown';
+        function logTask(device, section, action, personOverride) {
             state.taskLogs.unshift({
-                id: 'log-' + Date.now() + '-' + Math.floor(Math.random() * 999),
-                deviceId: device ? device.id : '—',
-                serial: device ? device.serial : '—',
+                id: 'tl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                deviceId: device.id,
+                serial: device.serial,
                 section,
                 action,
-                person,
+                person: personOverride || state.currentUser || 'System',
                 timestamp: new Date().toISOString()
             });
-        }
-
-        function loadState() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    state.devices = parsed.devices || getDefaultDevices();
-                    state.users = parsed.users || [...DEFAULT_USERS];
-                    state.faults = parsed.faults || [...DEFAULT_FAULTS];
-                    state.solutions = parsed.solutions || [...DEFAULT_SOLUTIONS];
-                    state.autoIdRules = parsed.autoIdRules || [...DEFAULT_AUTO_ID_RULES];
-                    state.taskLogs = parsed.taskLogs || getDefaultTaskLogs();
-                } else {
-                    state.devices = getDefaultDevices();
-                    state.users = [...DEFAULT_USERS];
-                    state.faults = [...DEFAULT_FAULTS];
-                    state.solutions = [...DEFAULT_SOLUTIONS];
-                    state.autoIdRules = [...DEFAULT_AUTO_ID_RULES];
-                    state.taskLogs = getDefaultTaskLogs();
-                }
-            } catch (e) {
-                state.devices = getDefaultDevices();
-                state.users = [...DEFAULT_USERS];
-                state.faults = [...DEFAULT_FAULTS];
-                state.solutions = [...DEFAULT_SOLUTIONS];
-                state.autoIdRules = [...DEFAULT_AUTO_ID_RULES];
-                state.taskLogs = getDefaultTaskLogs();
-            }
+            if (state.taskLogs.length > 500) state.taskLogs.length = 500;
         }
 
         function saveState() {
@@ -676,7 +651,7 @@
         function enterApp(role, userName) {
             state.currentRole = role;
             state.currentUser = userName;
-            if (role === 'Technician' && TECHNICIANS.includes(userName)) {
+            if (role === 'Technician') {
                 state.currentTech = userName;
             }
             document.getElementById('auth-overlay').classList.add('hidden');
@@ -685,10 +660,11 @@
             document.getElementById('header-user-name').innerHTML = `<i class="fa-regular fa-circle-user text-indigo-600"></i> ${userName} (${role})`;
 
             const techWrap = document.getElementById('tech-switcher-wrap');
-            if (role === 'Technician') {
+            const techs = getTechnicians();
+            if (role === 'Technician' && techs.length > 0) {
                 techWrap.classList.remove('hidden');
                 const sel = document.getElementById('tech-switcher');
-                sel.innerHTML = TECHNICIANS.map(t => `<option value="${t}" ${t === state.currentTech ? 'selected' : ''}>${t}</option>`).join('');
+                sel.innerHTML = techs.map(t => `<option value="${t}" ${t === state.currentTech ? 'selected' : ''}>${t}</option>`).join('');
             } else {
                 techWrap.classList.add('hidden');
             }
@@ -957,19 +933,21 @@
             let updated = 0;
             state.devices.forEach(d => {
                 if (!state.selectedIds.includes(d.id) || d.stage !== 'QC') return;
+                const fromCleaning = d.qcSource === 'Cleaning' || d.filterResult === 'NFF';
                 d.qcNotes = note || (pass ? 'Passed bulk QC' : 'Rejected via bulk QC');
                 if (pass) {
-                    d.stage = 'Packing';
+                    // Repair -> QC -> Cleaning -> QC -> Packing
+                    d.stage = fromCleaning ? 'Packing' : 'Cleaning';
+                    if (!fromCleaning) d.qcSource = 'Repair';
                 } else {
-                    const backToCleaning = d.qcSource === 'Cleaning' || d.filterResult === 'NFF';
-                    d.stage = backToCleaning ? 'Cleaning' : 'Repair';
+                    d.stage = fromCleaning ? 'Cleaning' : 'Repair';
                     d.reworkCount = (d.reworkCount || 0) + 1;
                 }
                 updated++;
             });
             state.selectedIds = [];
             saveState();
-            showToast(pass ? `Passed ${updated} device(s) → Packing.` : `Rejected ${updated} device(s) → returned for rework (Cleaning / Repair).`, pass ? 'success' : 'warning');
+            showToast(pass ? `Passed ${updated} device(s) → moved to Cleaning (after Repair) or Packing (after Cleaning).` : `Rejected ${updated} device(s) → returned for rework (Cleaning / Repair).`, pass ? 'success' : 'warning');
             renderCurrentView();
         }
 
@@ -1648,7 +1626,7 @@
                                     <label class="block text-xs font-bold uppercase text-amber-800 mb-1">Assign Technician (No-Serial)</label>
                                     <select id="reg-assign-tech" class="w-full px-3 py-2 rounded-xl border border-amber-300 text-xs font-semibold bg-white focus:border-amber-600 focus:outline-none">
                                         <option value="">Unassigned</option>
-                                        ${TECHNICIANS.map(t => `<option value="${t}">${t}</option>`).join('')}
+                                        ${getTechnicians().map(t => `<option value="${t}">${t}</option>`).join('')}
                                     </select>
                                 </div>
                             </div>
@@ -1815,12 +1793,22 @@
             }
 
             const serial = rawSerial;
+            // Duplicate Check: Block active duplicates; allow Completed/Scrap (displaced) devices as 2nd Cycle
+            const existingMatches = state.devices.filter(d => (d.serial || '').toUpperCase() === serial);
+            const activeDup = existingMatches.find(d => d.stage !== 'Completed' && d.stage !== 'Scrap');
+            if (activeDup) {
+                showToast(`Duplicate blocked: ${serial} is already active in "${activeDup.stage}" (${activeDup.id}).`, 'error');
+                return;
+            }
+            const isSecondCycle = existingMatches.length > 0;
+            const cycleNumber = existingMatches.length + 1;
             const matchedRule = matchAutoIdRule(serial);
             const filterResult = document.querySelector('input[name="reg-filter"]:checked')?.value || 'FF';
             const targetStage = filterResult === 'NFF' ? 'Cleaning' : 'Repair';
             state.devices.unshift({
                 id: generateDeviceId(),
                 serial,
+                cycle: cycleNumber,
                 serialDamaged: false,
                 noSerialScrap: false,
                 category: document.getElementById('reg-category').value.trim(),
@@ -1843,7 +1831,12 @@
             });
             state.registerSelectedFaults = [];
             saveState();
-            showToast(`${serial} registered as ${filterResult} → sent directly to ${targetStage}!`, 'success');
+            showToast(
+                isSecondCycle
+                    ? `${serial} re-entered as Cycle ${cycleNumber} (displaced) → sent to ${targetStage}!`
+                    : `${serial} registered as ${filterResult} → sent directly to ${targetStage}!`,
+                isSecondCycle ? 'warning' : 'success'
+            );
             renderRegister();
         }
 
@@ -2061,32 +2054,62 @@
         async function openCameraModal() {
             const modal = document.getElementById('camera-modal');
             const banner = document.getElementById('camera-status-banner');
-            const video = document.getElementById('camera-video');
+            const readerEl = document.getElementById('camera-reader');
             const sim = document.getElementById('camera-sim-view');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
+            readerEl.classList.remove('hidden');
+            sim.classList.add('hidden');
 
             banner.className = 'text-xs font-bold px-3 py-2 rounded-xl border bg-amber-50 text-amber-800 border-amber-200 flex items-center gap-2';
-            banner.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Requesting camera permission...';
+            banner.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Starting live barcode scanner...';
 
             try {
-                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Unavailable');
-                cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-                video.srcObject = cameraStream;
-                video.classList.remove('hidden');
-                sim.classList.add('hidden');
+                if (typeof Html5Qrcode === 'undefined') throw new Error('Scanner library not loaded');
+                if (html5QrCode) {
+                    try { await html5QrCode.stop(); } catch (_) {}
+                }
+                html5QrCode = new Html5Qrcode('camera-reader');
+                await html5QrCode.start(
+                    { facingMode: 'environment' },
+                    {
+                        fps: 10,
+                        qrbox: (vw, vh) => ({
+                            width: Math.max(220, Math.floor(vw * 0.82)),
+                            height: Math.max(120, Math.floor(vh * 0.45))
+                        }),
+                        aspectRatio: 1.5
+                    },
+                    (decodedText) => {
+                        const clean = (decodedText || '').trim().toUpperCase();
+                        const inp = document.getElementById('reg-serial');
+                        if (inp && clean) {
+                            inp.value = clean;
+                            handleIntakeSerialInput(clean);
+                            showToast(`Scanned: ${clean}`, 'success');
+                        }
+                        closeCameraModal();
+                    },
+                    () => {}
+                );
                 banner.className = 'text-xs font-bold px-3 py-2 rounded-xl border bg-emerald-50 text-emerald-800 border-emerald-200 flex items-center gap-2';
-                banner.innerHTML = '<i class="fa-solid fa-circle text-[8px] animate-pulse"></i> LIVE Camera Active';
+                banner.innerHTML = '<i class="fa-solid fa-circle text-[8px] animate-pulse"></i> LIVE Scanner Active — Point at barcode or IMEI';
             } catch (err) {
-                video.classList.add('hidden');
+                readerEl.classList.add('hidden');
                 sim.classList.remove('hidden');
                 banner.className = 'text-xs font-bold px-3 py-2 rounded-xl border bg-rose-50 text-rose-800 border-rose-200 flex items-center gap-2';
                 banner.innerHTML = '<i class="fa-solid fa-video-slash"></i> Camera unavailable — check browser HTTPS permission';
             }
         }
 
-        function closeCameraModal() {
-            if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+        async function closeCameraModal() {
+            if (html5QrCode) {
+                try {
+                    await html5QrCode.stop();
+                    html5QrCode.clear();
+                } catch (_) {}
+                html5QrCode = null;
+            }
             closeModal('camera-modal');
         }
 
@@ -2181,7 +2204,7 @@
                     <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-600">RBAC Active</span>
                 </div>` : ''}
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-                    ${TECHNICIANS.map(t => {
+                    ${getTechnicians().map(t => {
                         const c = state.devices.filter(d => d.tech === t && d.stage === 'Repair').length;
                         return `<div class="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
                             <span class="text-xs font-bold text-slate-700 truncate">${t}</span>
@@ -2195,7 +2218,7 @@
                     ${isAdmin || isSupervisor ? `
                         <select onchange="if(this.value){ bulkAssignTech(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] font-bold">
                             <option value="">Assign Tech...</option>
-                            ${TECHNICIANS.map(t => `<option value="${t}">${t}</option>`).join('')}
+                            ${getTechnicians().map(t => `<option value="${t}">${t}</option>`).join('')}
                         </select>
                     ` : ''}
                     <button type="button" onclick="bulkCompleteRepair()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">Send to QC</button>
@@ -2215,6 +2238,7 @@
                                         <div class="flex flex-wrap items-center gap-2">
                                             <span class="font-mono font-extrabold text-sm text-slate-900">${d.serial}</span>
                                             <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">${d.id}</span>
+                                            ${(d.cycle && d.cycle > 1) ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-indigo-600 text-white"><i class="fa-solid fa-repeat mr-1"></i>${d.cycle}nd Cycle</span>` : ''}
                                             ${d.serialDamaged ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-600 text-white"><i class="fa-solid fa-triangle-exclamation mr-1"></i>No Serial / Damaged IMEI</span>` : ''}
                                             ${d.reworkCount > 0 ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">QC Rework #${d.reworkCount}</span>` : ''}
                                         </div>
@@ -2226,7 +2250,7 @@
                                     ${isAdmin || (isSupervisor && !d.tech) ? `
                                         <select onchange="assignTech('${d.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-800 focus:outline-none">
                                             <option value="">Unassigned</option>
-                                            ${TECHNICIANS.map(t => `<option value="${t}" ${d.tech === t ? 'selected' : ''}>${t}</option>`).join('')}
+                                            ${getTechnicians().map(t => `<option value="${t}" ${d.tech === t ? 'selected' : ''}>${t}</option>`).join('')}
                                         </select>
                                     ` : `
                                         <span title="${d.tech ? 'Locked — Only Admin can reassign' : 'Unassigned'}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700">
@@ -2415,13 +2439,14 @@
                 ${renderSearchBar('qc', 'Filter QC queue by Serial, IMEI, or Technician...', list.length, allList.length)}
                 ${renderBulkBar('qc', list.map(d => d.id), `
                     <input id="bulk-qc-note" type="text" placeholder="Optional remark..." class="px-2 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] w-36">
-                    <button type="button" onclick="bulkQC(true)" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">Bulk Pass → Packing</button>
+                    <button type="button" onclick="bulkQC(true)" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">Bulk Pass (Clean / Pack)</button>
                     <button type="button" onclick="bulkQC(false)" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold">Bulk Reject → Rework</button>
                 `)}
                 ${list.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     ${list.map(d => {
                         const fromCleaning = d.qcSource === 'Cleaning' || d.filterResult === 'NFF';
                         const reworkTarget = fromCleaning ? 'Cleaning' : 'Repair';
+                        const passTarget = fromCleaning ? 'Packing' : 'Cleaning';
                         return `
                         <div class="bg-white rounded-2xl border ${state.selectedIds.includes(d.id) ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-slate-200'} p-5 shadow-sm space-y-3">
                             <div class="flex items-start justify-between gap-2">
@@ -2429,6 +2454,7 @@
                                     <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-0.5 accent-indigo-600 rounded">
                                     <div>
                                         <span class="font-mono font-bold text-sm text-slate-900">${d.serial}</span>
+                                        ${(d.cycle && d.cycle > 1) ? `<span class="ml-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-600 text-white">${d.cycle}nd Cycle</span>` : ''}
                                         <div class="text-xs text-slate-500">${d.category} · ${d.brand} · Tech: <strong>${d.tech || 'N/A'}</strong></div>
                                     </div>
                                 </div>
@@ -2442,7 +2468,7 @@
                             <input id="qc-note-${d.id}" type="text" placeholder="QC note (required if rejecting for rework)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">
                             <div class="grid grid-cols-2 gap-2">
                                 <button onclick="qcDecision('${d.id}', false)" class="py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Reject → ${reworkTarget}</button>
-                                <button onclick="qcDecision('${d.id}', true)" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Pass → Packing</button>
+                                <button onclick="qcDecision('${d.id}', true)" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Pass → ${passTarget}</button>
                             </div>
                         </div>`;
                     }).join('')}
@@ -2455,14 +2481,16 @@
             if (!dev) return;
             const note = (document.getElementById(`qc-note-${id}`)?.value || '').trim();
             if (!pass && !note) { showToast('Please enter a QC note explaining why it is rejected.', 'error'); return; }
+            const fromCleaning = dev.qcSource === 'Cleaning' || dev.filterResult === 'NFF';
             dev.qcNotes = note || 'Passed QC inspection';
             if (pass) {
-                dev.stage = 'Packing';
+                // Repair -> QC -> Cleaning -> QC -> Packing
+                dev.stage = fromCleaning ? 'Packing' : 'Cleaning';
+                if (!fromCleaning) dev.qcSource = 'Repair';
                 logTask(dev, 'QC', 'Pass');
-                showToast(`${dev.serial} passed QC → sent to Packing.`, 'success');
+                showToast(`${dev.serial} passed QC → sent to ${dev.stage}.`, 'success');
             } else {
-                const backToCleaning = dev.qcSource === 'Cleaning' || dev.filterResult === 'NFF';
-                dev.stage = backToCleaning ? 'Cleaning' : 'Repair';
+                dev.stage = fromCleaning ? 'Cleaning' : 'Repair';
                 dev.reworkCount = (dev.reworkCount || 0) + 1;
                 logTask(dev, 'QC', 'Fail');
                 showToast(`${dev.serial} rejected → returned to ${dev.stage} for rework.`, 'warning');
