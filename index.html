@@ -16,6 +16,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- HTML5-QRCode for real mobile & desktop barcode scanning -->
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Chart.js for Dashboard Charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <style>
         body { font-family: 'Inter', sans-serif; }
         /* Custom scrollbar */
@@ -305,6 +307,7 @@
 
         let html5QrCode = null;
         let confirmCallback = null;
+        let chartInstances = {};
 
         // =========================================================================
         // 3. HELPERS (TECHNICIANS, TEMP ID, TOAST, MODAL)
@@ -452,8 +455,15 @@
         }
 
         function subscribeSupabaseRealtime() {
-            // Skip WebSocket inside sandboxed preview iframes to avoid SecurityError
-            if (!sbClient || window.location.protocol === 'about:' || window.location.hostname.includes('googleusercontent')) return;
+            // Skip WebSocket inside sandboxed preview iframes (Canvas) to avoid SecurityError
+            const host = window.location.hostname || '';
+            const isPreview = window.location.protocol === 'about:' ||
+                window.location.protocol === 'blob:' ||
+                window.location.protocol === 'data:' ||
+                host.includes('googleusercontent') ||
+                host.includes('webcontainer') ||
+                host.includes('localhost') === false && !host.includes('github.io') && !host.includes('pages.dev');
+            if (!sbClient || isPreview) return;
             try {
                 sbClient.channel('rcms-live')
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, () => syncFromSupabase())
@@ -646,6 +656,7 @@
                     titleEl.textContent = 'Dashboard';
                     subEl.textContent = 'Real-time overview across Repair → QC → Cleaning → QC → Packing';
                     main.innerHTML = renderDashboard();
+                    setTimeout(renderDashboardCharts, 0);
                     break;
                 case 'intake':
                     titleEl.textContent = 'Device Intake';
@@ -718,6 +729,31 @@
                 `;
             }).join('');
 
+            const totalDevices = state.devices.length;
+            const noSerialCount = state.devices.filter(d => d.serial_damaged).length;
+            const secondCycleCount = state.devices.filter(d => (d.cycle || 1) > 1).length;
+            const reworkTotal = state.devices.reduce((sum, d) => sum + (d.rework_count || 0), 0);
+
+            // Section by Person summary from taskLogs
+            const personSectionMap = {};
+            state.taskLogs.forEach(l => {
+                const key = `${l.person}__${l.section}`;
+                if (!personSectionMap[key]) {
+                    personSectionMap[key] = { person: l.person, section: l.section, count: 0 };
+                }
+                personSectionMap[key].count++;
+            });
+            const personRows = Object.values(personSectionMap)
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 10)
+                .map(r => `
+                    <tr class="border-b border-slate-100 text-xs">
+                        <td class="py-2.5 px-3 font-semibold text-slate-800">${escapeHtml(r.person)}</td>
+                        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">${escapeHtml(r.section)}</span></td>
+                        <td class="py-2.5 px-3 font-bold text-slate-900 text-right">${r.count}</td>
+                    </tr>
+                `).join('') || `<tr><td colspan="3" class="py-6 text-center text-xs text-slate-400">No staff activity logged yet.</td></tr>`;
+
             const recentLogs = state.taskLogs.slice(0, 12).map(l => `
                 <tr class="border-b border-slate-100 text-xs">
                     <td class="py-2.5 px-3 font-mono font-semibold text-slate-700">${escapeHtml(l.serial || '-')}</td>
@@ -730,29 +766,150 @@
 
             return `
                 <div class="space-y-6">
+                    <!-- Stage KPI Cards -->
                     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">${cards}</div>
-                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                            <h3 class="font-bold text-slate-800 text-sm">Workflow Pipeline</h3>
-                            <span class="text-xs text-slate-500 font-medium">Repair → QC → Cleaning → QC → Packing → Completed</span>
+
+                    <!-- Secondary Summary Row -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                            <div class="text-[11px] font-bold uppercase text-slate-400">Total Devices</div>
+                            <div class="text-2xl font-extrabold text-slate-900 mt-1">${totalDevices}</div>
                         </div>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-left">
-                                <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
-                                    <tr>
-                                        <th class="py-2.5 px-3">Serial</th>
-                                        <th class="py-2.5 px-3">Section</th>
-                                        <th class="py-2.5 px-3">Action</th>
-                                        <th class="py-2.5 px-3">Staff</th>
-                                        <th class="py-2.5 px-3">Time</th>
-                                    </tr>
-                                </thead>
-                                <tbody>${recentLogs}</tbody>
-                            </table>
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                            <div class="text-[11px] font-bold uppercase text-amber-500">No-Serial Units</div>
+                            <div class="text-2xl font-extrabold text-amber-600 mt-1">${noSerialCount}</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                            <div class="text-[11px] font-bold uppercase text-purple-500">2nd+ Cycle Units</div>
+                            <div class="text-2xl font-extrabold text-purple-600 mt-1">${secondCycleCount}</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                            <div class="text-[11px] font-bold uppercase text-rose-500">Total Reworks</div>
+                            <div class="text-2xl font-extrabold text-rose-600 mt-1">${reworkTotal}</div>
+                        </div>
+                    </div>
+
+                    <!-- Charts Row: Stage Distribution & Hourly Activity -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                            <h3 class="font-bold text-slate-800 text-sm mb-3">Devices by Stage</h3>
+                            <div class="h-60 relative">
+                                <canvas id="chart-stage-dist"></canvas>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                            <h3 class="font-bold text-slate-800 text-sm mb-3">Today's Hourly Activity</h3>
+                            <div class="h-60 relative">
+                                <canvas id="chart-hourly"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section-by-Person & Recent Activity -->
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div class="px-5 py-4 border-b border-slate-200">
+                                <h3 class="font-bold text-slate-800 text-sm">Section by Person</h3>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left">
+                                    <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                                        <tr>
+                                            <th class="py-2.5 px-3">Staff</th>
+                                            <th class="py-2.5 px-3">Section</th>
+                                            <th class="py-2.5 px-3 text-right">Tasks</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${personRows}</tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
+                                <h3 class="font-bold text-slate-800 text-sm">Recent Activity</h3>
+                                <span class="text-xs text-slate-500 font-medium">Repair → QC → Cleaning → QC → Packing → Completed</span>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left">
+                                    <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                                        <tr>
+                                            <th class="py-2.5 px-3">Serial</th>
+                                            <th class="py-2.5 px-3">Section</th>
+                                            <th class="py-2.5 px-3">Action</th>
+                                            <th class="py-2.5 px-3">Staff</th>
+                                            <th class="py-2.5 px-3">Time</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${recentLogs}</tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
                 </div>
             `;
+        }
+
+        function renderDashboardCharts() {
+            if (!window.Chart) return;
+            Object.values(chartInstances).forEach(c => { try { c.destroy(); } catch (e) {} });
+            chartInstances = {};
+
+            const stageCanvas = document.getElementById('chart-stage-dist');
+            if (stageCanvas) {
+                const stages = ['Repair', 'QC', 'Cleaning', 'Packing', 'Completed', 'Scrap'];
+                const counts = stages.map(s => state.devices.filter(d => d.stage === s).length);
+                chartInstances.stage = new Chart(stageCanvas, {
+                    type: 'bar',
+                    data: {
+                        labels: stages,
+                        datasets: [{
+                            label: 'Devices',
+                            data: counts,
+                            backgroundColor: ['#6366f1', '#f59e0b', '#06b6d4', '#10b981', '#16a34a', '#f43f5e'],
+                            borderRadius: 8
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                    }
+                });
+            }
+
+            const hourlyCanvas = document.getElementById('chart-hourly');
+            if (hourlyCanvas) {
+                const hours = Array.from({ length: 12 }, (_, i) => i + 8); // 8:00 to 19:00
+                const todayStr = new Date().toISOString().slice(0, 10);
+                const hourlyCounts = hours.map(h =>
+                    state.taskLogs.filter(l => {
+                        if (!l.timestamp || !l.timestamp.startsWith(todayStr)) return false;
+                        return new Date(l.timestamp).getHours() === h;
+                    }).length
+                );
+                chartInstances.hourly = new Chart(hourlyCanvas, {
+                    type: 'line',
+                    data: {
+                        labels: hours.map(h => `${h}:00`),
+                        datasets: [{
+                            label: 'Tasks Logged',
+                            data: hourlyCounts,
+                            borderColor: '#4f46e5',
+                            backgroundColor: 'rgba(79,70,229,0.1)',
+                            fill: true,
+                            tension: 0.35
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                    }
+                });
+            }
         }
 
         // =========================================================================
