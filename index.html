@@ -1336,6 +1336,261 @@
             };
             reader.readAsArrayBuffer(file);
         }
+
+        function toggleDevTag(id, field, val) {
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            if (!Array.isArray(dev[field])) dev[field] = [];
+            if (dev[field].includes(val)) dev[field] = dev[field].filter(x => x !== val);
+            else dev[field].push(val);
+            saveState(); renderCurrentView();
+        }
+        function completeRepair(id) {
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            if (!dev.solutions || dev.solutions.length === 0) {
+                showToast('Repair Solution is compulsory before sending to QC.', 'error'); return;
+            }
+            dev.stage = 'QC'; dev.qcSource = 'Repair';
+            logTask(dev, 'Repair', 'Repaired', dev.tech || state.currentUser);
+            saveState(); showToast(`${dev.serial} repaired → sent to QC.`, 'success'); renderCurrentView();
+        }
+        function bulkCompleteRepair() {
+            let sent = 0, skipped = 0;
+            state.devices.forEach(d => {
+                if (state.selectedIds.includes(d.id) && d.stage === 'Repair') {
+                    if (!d.solutions || d.solutions.length === 0) { skipped++; return; }
+                    d.stage = 'QC'; d.qcSource = 'Repair';
+                    logTask(d, 'Repair', 'Repaired', d.tech || state.currentUser); sent++;
+                }
+            });
+            state.selectedIds = []; saveState();
+            showToast(`Sent ${sent} device(s) to QC${skipped ? ` (${skipped} skipped: solution required)` : ''}.`, sent ? 'success' : 'warning');
+            renderCurrentView();
+        }
+        function openScrapModal(id) {
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            document.getElementById('scrap-device-id').value = id;
+            document.getElementById('scrap-device-label').textContent = `${dev.id} — ${dev.serial} (${dev.category})`;
+            document.getElementById('scrap-reason').innerHTML = SCRAP_REASONS.map(r => `<option value="${r}">${r}</option>`).join('');
+            document.getElementById('scrap-notes').value = '';
+            const m = document.getElementById('scrap-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function confirmScrap(e) {
+            e.preventDefault();
+            const id = document.getElementById('scrap-device-id').value;
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            dev.stage = 'Scrap';
+            dev.scrapReason = document.getElementById('scrap-reason').value;
+            dev.scrapNotes = document.getElementById('scrap-notes').value.trim();
+            logTask(dev, 'Repair', 'Scrap', dev.tech || state.currentUser);
+            closeModal('scrap-modal'); saveState();
+            showToast(`${dev.serial} marked as Scrap / BER.`, 'warning'); renderCurrentView();
+        }
+        function bulkScrapSelected() {
+            let n = 0;
+            state.devices.forEach(d => {
+                if (state.selectedIds.includes(d.id) && d.stage === 'Repair') {
+                    d.stage = 'Scrap'; d.scrapReason = d.scrapReason || SCRAP_REASONS[0];
+                    logTask(d, 'Repair', 'Scrap', d.tech || state.currentUser); n++;
+                }
+            });
+            state.selectedIds = []; saveState();
+            showToast(`Marked ${n} device(s) as Scrap / BER.`, 'warning'); renderCurrentView();
+        }
+
+        // ---------- QC INSPECTION ----------
+        function renderQC() {
+            const allList = state.devices.filter(d => d.stage === 'QC');
+            const q = state.sectionSearch.qc || '';
+            const list = allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'qc'));
+            const qcTeam = getQCTeam();
+
+            document.getElementById('main-content').innerHTML = `
+                <div class="bg-white rounded-2xl border border-purple-200 p-4 mb-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold uppercase text-purple-800"><i class="fa-solid fa-user-check mr-1"></i> Bulk Update QC Person (Multiple Serials / Excel)</span>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="downloadQCExcelTemplate()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold"><i class="fa-solid fa-download mr-1"></i>Excel Template</button>
+                            <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"><i class="fa-solid fa-file-excel mr-1"></i>Import Excel<input type="file" accept=".xlsx,.xls,.csv" onchange="importQCExcel(event)" class="hidden"></label>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
+                        <select id="qc-bulk-person" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"><option value="">Select QC Person...</option>${qcTeam.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+                        <textarea id="qc-multi-serials" rows="2" placeholder="Paste/scan multiple serials (one per line or comma-separated)..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"></textarea>
+                        <button type="button" onclick="assignMultipleSerialsToQC()" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold">Assign Entered Serials</button>
+                    </div>
+                </div>
+                ${renderSearchBar('qc', 'Filter QC Inspection queue...', list.length, allList.length)}
+                ${renderBulkBar('qc', list.map(d => d.id), `
+                    <select onchange="if(this.value){ bulkAssignQCPerson(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-purple-200 bg-white text-[11px] font-bold"><option value="">Assign QC Person...</option>${qcTeam.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+                    <button type="button" onclick="bulkQC('Pass')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Bulk Pass</button>
+                    <button type="button" onclick="bulkQC('Fail')" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">Bulk Reject</button>
+                `)}
+                ${list.length ? `<div class="space-y-4">${list.map(d => {
+                    const fromIntake = d.qcSource === 'Intake';
+                    return `<div class="bg-white rounded-2xl border ${state.selectedIds.includes(d.id) ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-slate-200'} p-5 shadow-sm space-y-3">
+                        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                            <div class="flex items-start gap-2.5">
+                                <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-1 accent-indigo-600 rounded">
+                                <div>
+                                    <span class="font-mono font-extrabold text-sm">${d.serial}</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800 ml-1">${fromIntake ? 'Initial Filtering' : 'From ' + (d.qcSource || 'Repair')}</span>
+                                    <div class="text-xs text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>
+                                </div>
+                            </div>
+                            <select onchange="assignQCPerson('${d.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border border-purple-200 bg-purple-50 text-xs font-bold text-purple-800"><option value="">Unassigned QC</option>${qcTeam.map(p => `<option value="${p}" ${d.qcPerson === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+                        </div>
+                        ${fromIntake ? `
+                            <div class="bg-rose-50/60 border border-rose-200 rounded-xl p-3 space-y-2">
+                                <label class="block text-[11px] font-extrabold uppercase text-rose-700">Initial Fault Identification</label>
+                                <div class="flex flex-wrap gap-1">${(d.faults || []).map(f => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">${f} <button onclick="toggleDevTag('${d.id}','faults','${f.replace(/'/g, "\\'")}')">×</button></span>`).join('') || `<span class="text-[11px] text-rose-400">None selected</span>`}</div>
+                                <select onchange="if(this.value){ toggleDevTag('${d.id}','faults',this.value); this.value=''; }" class="w-full px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-xs"><option value="">+ Add fault...</option>${state.faults.map(f => `<option value="${f}">${f}</option>`).join('')}</select>
+                            </div>
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="triageDevice('${d.id}', 'NFF')" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">NFF → Cleaning</button>
+                                <button type="button" onclick="triageDevice('${d.id}', 'FF')" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">FF → Repair</button>
+                            </div>
+                        ` : `
+                            <div class="text-xs text-slate-600"><strong>Faults:</strong> ${(d.faults || []).join(', ') || '—'} · <strong>Solutions:</strong> ${(d.solutions || []).join(', ') || '—'}</div>
+                            <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                                <button type="button" onclick="qcDecision('${d.id}', 'Fail')" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Reject → ${d.qcSource === 'Cleaning' ? 'Cleaning' : 'Repair'}</button>
+                                <button type="button" onclick="qcDecision('${d.id}', 'Pass')" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Pass → ${d.qcSource === 'Cleaning' ? 'Packing' : 'Cleaning'}</button>
+                            </div>
+                        `}
+                    </div>`;
+                }).join('')}</div>` : emptySearchState('qc', q, 'No devices currently in QC Inspection.')}`;
+        }
+
+        function assignQCPerson(id, person) {
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            dev.qcPerson = person || null; saveState(); showToast(`Assigned QC Person: ${dev.qcPerson || 'Unassigned'}.`, 'info'); renderCurrentView();
+        }
+        function bulkAssignQCPerson(person) {
+            let n = 0; state.devices.forEach(d => { if (state.selectedIds.includes(d.id) && d.stage === 'QC') { d.qcPerson = person; n++; } });
+            state.selectedIds = []; saveState(); showToast(`Assigned ${n} device(s) to ${person}.`, 'success'); renderCurrentView();
+        }
+        function qcDecision(id, decision) {
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            if (decision === 'Pass') {
+                dev.stage = dev.qcSource === 'Cleaning' ? 'Packing' : 'Cleaning';
+                dev.qcSource = null;
+                logTask(dev, 'QC', 'Pass', dev.qcPerson || state.currentUser);
+            } else {
+                dev.stage = dev.qcSource === 'Cleaning' ? 'Cleaning' : 'Repair';
+                dev.reworkCount = (dev.reworkCount || 0) + 1;
+                logTask(dev, 'QC', 'Fail', dev.qcPerson || state.currentUser);
+            }
+            saveState(); showToast(`${dev.serial} QC ${decision} → ${dev.stage}.`, decision === 'Pass' ? 'success' : 'warning'); renderCurrentView();
+        }
+        function bulkQC(decision) {
+            let n = 0;
+            state.devices.forEach(d => {
+                if (state.selectedIds.includes(d.id) && d.stage === 'QC' && d.qcSource !== 'Intake') {
+                    if (decision === 'Pass') {
+                        d.stage = d.qcSource === 'Cleaning' ? 'Packing' : 'Cleaning';
+                        d.qcSource = null;
+                        logTask(d, 'QC', 'Pass', d.qcPerson || state.currentUser);
+                    } else {
+                        d.stage = d.qcSource === 'Cleaning' ? 'Cleaning' : 'Repair';
+                        d.reworkCount = (d.reworkCount || 0) + 1;
+                        logTask(d, 'QC', 'Fail', d.qcPerson || state.currentUser);
+                    }
+                    n++;
+                }
+            });
+            state.selectedIds = []; saveState(); showToast(`Bulk QC ${decision}: ${n} device(s).`, decision === 'Pass' ? 'success' : 'warning'); renderCurrentView();
+        }
+
+        // ---------- CLEANING & SANITIZATION ----------
+        function renderCleaning() {
+            const allList = state.devices.filter(d => d.stage === 'Cleaning');
+            const q = state.sectionSearch.cleaning || '';
+            const list = allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'cleaning'));
+            const cleaners = getCleaningTeam();
+
+            document.getElementById('main-content').innerHTML = `
+                <div class="bg-white rounded-2xl border border-cyan-200 p-4 mb-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold uppercase text-cyan-800"><i class="fa-solid fa-spray-can-sparkles mr-1"></i> Assign Cleaning Person (Multiple Serials / Excel)</span>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="downloadCleaningExcelTemplate()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold"><i class="fa-solid fa-download mr-1"></i>Excel Template</button>
+                            <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"><i class="fa-solid fa-file-excel mr-1"></i>Import Excel<input type="file" accept=".xlsx,.xls,.csv" onchange="importCleaningExcel(event)" class="hidden"></label>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
+                        <select id="clean-bulk-person" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"><option value="">Select Cleaning Person...</option>${cleaners.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+                        <textarea id="clean-multi-serials" rows="2" placeholder="Paste/scan multiple serials (one per line or comma-separated)..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"></textarea>
+                        <button type="button" onclick="assignMultipleSerialsToCleaner()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold">Assign Entered Serials</button>
+                    </div>
+                </div>
+                ${renderSearchBar('cleaning', 'Filter Cleaning queue...', list.length, allList.length)}
+                ${renderBulkBar('cleaning', list.map(d => d.id), `
+                    <select onchange="if(this.value){ bulkAssignCleaningPerson(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-cyan-200 bg-white text-[11px] font-bold"><option value="">Assign Cleaner...</option>${cleaners.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+                    <button type="button" onclick="bulkMarkCleaned()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Bulk Complete → Packing</button>
+                `)}
+                ${list.length ? `<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">${list.map(d => `
+                    <div class="bg-white rounded-2xl border ${state.selectedIds.includes(d.id) ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-slate-200'} p-4 shadow-sm flex flex-col gap-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-start gap-2.5 min-w-0">
+                                <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-1 accent-indigo-600 rounded">
+                                <div class="min-w-0">
+                                    <div class="font-mono font-extrabold text-sm text-slate-900 truncate">${d.serial}</div>
+                                    <div class="text-[11px] text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>
+                                </div>
+                            </div>
+                            ${stageBadge(d.stage)}
+                        </div>
+                        <select onchange="assignCleaningPerson('${d.id}', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-cyan-200 bg-cyan-50 text-xs font-bold text-cyan-800"><option value="">Unassigned Cleaner</option>${cleaners.map(p => `<option value="${p}" ${d.cleaningPerson === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+                        <button type="button" onclick="markCleaned('${d.id}')" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Mark Cleaned → Send to Packing</button>
+                    </div>
+                `).join('')}</div>` : emptySearchState('cleaning', q, 'No devices currently in Cleaning & Sanitization.')}`;
+        }
+
+        function assignCleaningPerson(id, person) {
+            const dev = state.devices.find(d => d.id === id); if (!dev) return;
+            dev.cleaningPerson = person || null; saveState(); showToast(`Assigned Cleaner: ${dev.cleaningPerson || 'Unassigned'}.`, 'info'); renderCurrentView();
+        }
+        function bulkAssignCleaningPerson(person) {
+            let n = 0; state.devices.forEach(d => { if (state.selectedIds.includes(d.id) && d.stage === 'Cleaning') { d.cleaningPerson = person; n++; } });
+            state.selectedIds = []; saveState(); showToast(`Assigned ${n} device(s) to ${person}.`, 'success'); renderCurrentView();
+        }
+        function assignMultipleSerialsToCleaner() {
+            const person = document.getElementById('clean-bulk-person')?.value || '';
+            const raw = (document.getElementById('clean-multi-serials')?.value || '').trim();
+            if (!person) { showToast('Select a Cleaning Person first.', 'error'); return; }
+            const serials = [...new Set(raw.split(/[\n,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean))];
+            if (!serials.length) { showToast('Enter at least one Serial Number.', 'error'); return; }
+            let assigned = 0;
+            state.devices.forEach(d => { if (d.stage === 'Cleaning' && serials.includes((d.serial || '').toUpperCase())) { d.cleaningPerson = person; assigned++; } });
+            saveState(); showToast(`Assigned ${assigned} device(s) to ${person}.`, 'success'); renderCleaning();
+        }
+        function downloadCleaningExcelTemplate() {
+            if (typeof XLSX === 'undefined') return;
+            const ws = XLSX.utils.json_to_sheet([{ 'Serial Number': '', 'Cleaning Person': '' }]);
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'CleaningAssign');
+            XLSX.writeFile(wb, 'RCMS_Cleaning_Bulk_Assign_Template.xlsx');
+        }
+        function importCleaningExcel(e) {
+            const file = e.target?.files?.[0]; if (!file) return; e.target.value = '';
+            const fallback = document.getElementById('clean-bulk-person')?.value || '';
+            const reader = new FileReader();
+            reader.onload = evt => {
+                try {
+                    const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+                    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+                    let count = 0;
+                    rows.forEach(r => {
+                        const ser = String(r['Serial Number'] || r['Serial'] || '').trim().toUpperCase();
+                        const per = String(r['Cleaning Person'] || r['Person'] || fallback).trim();
+                        if (!ser || !per) return;
+                        const dev = state.devices.find(d => d.stage === 'Cleaning' && (d.serial || '').toUpperCase() === ser);
+                        if (dev) { dev.cleaningPerson = per; count++; }
+                    });
+                    saveState(); showToast(`Assigned ${count} device(s) from Excel.`, 'success'); renderCleaning();
+                } catch (err) { showToast('Failed to read Excel file.', 'error'); }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
         function markCleaned(id) {
             const dev = state.devices.find(d => d.id === id); if (!dev) return;
             dev.qcSource = null; dev.packingAccepted = false; dev.stage = 'Packing';
