@@ -853,7 +853,7 @@
             document.getElementById('sidebar-role-badge').textContent = role;
             document.getElementById('header-user-name').innerHTML = `<i class="fa-regular fa-circle-user text-indigo-600"></i> ${userName} (${role})`;
             const techWrap = document.getElementById('tech-switcher-wrap');
-            if (role === 'Technician' && techs.length) {
+            if (false) {
                 techWrap.classList.remove('hidden');
                 document.getElementById('tech-switcher').innerHTML = techs.map(t => `<option value="${t}" ${t === state.currentTech ? 'selected' : ''}>${t}</option>`).join('');
             } else {
@@ -887,8 +887,8 @@
             const isTech = state.currentRole === 'Technician';
             const badgeCount = id => {
                 if (id === 'repair') return state.devices.filter(d => d.stage === 'Repair' && (!isTech || d.tech === state.currentTech)).length;
-                if (id === 'qc') return state.devices.filter(d => d.stage === 'QC').length;
-                if (id === 'cleaning') return state.devices.filter(d => d.stage === 'Cleaning').length;
+                if (id === 'qc') return state.devices.filter(d => d.stage === 'QC' && inQueue(d)).length;
+                if (id === 'cleaning') return state.devices.filter(d => d.stage === 'Cleaning' && inQueue(d)).length;
                 if (id === 'packing') return state.devices.filter(d => d.stage === 'Packing').length;
                 if (id === 'scrap') return state.devices.filter(d => d.stage === 'Scrap' && (!isTech || d.tech === state.currentTech)).length;
                 if (id === 'users') return state.users.filter(u => u.status === 'Pending').length;
@@ -928,7 +928,7 @@
         function globalFindSerial(query) {
             const q = (query || '').trim().toLowerCase();
             if (!q) return;
-            const matches = state.devices.filter(d => (d.serial || '').toLowerCase().includes(q) || (d.id || '').toLowerCase().includes(q));
+            const matches = state.devices.filter(d => inQueue(d)).filter(d => (d.serial || '').toLowerCase().includes(q) || (d.id || '').toLowerCase().includes(q));
             document.getElementById('global-find-body').innerHTML = matches.length
                 ? matches.slice(0, 8).map(d => `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"><div><div class="font-mono font-bold text-xs text-slate-900">${d.serial} <span class="text-slate-400">(${d.id})</span></div><div class="text-[11px] text-slate-500">${d.category} · ${d.brand} ${d.model} · Tech: ${d.tech || 'Unassigned'}</div></div>${stageBadge(d.stage)}</div>`).join('')
                 : `<div class="text-center py-6 text-slate-500 text-xs">No device found matching <strong>${query}</strong>.</div>`;
@@ -1131,9 +1131,9 @@
             const roleSectionMap = { 'Technician': 'Repair', 'QC Team': 'QC', 'Cleaning Team': 'Cleaning', 'Packing Team': 'Packing' };
             const ownSection = roleSectionMap[state.currentRole] || null;
             const scopedLogs = isAdmin ? state.taskLogs : state.taskLogs.filter(l => l.person === activePerson && (!ownSection || l.section === ownSection));
-            const d = isAdmin ? state.devices : state.currentRole === 'Technician' ? state.devices.filter(x => x.tech === activePerson) : ownSection ? state.devices.filter(x => x.stage === ownSection || scopedLogs.some(l => l.deviceId === x.id)) : state.devices;
+            const d = state.devices;
             const q = state.sectionSearch.dashboard || '';
-            const filtered = d.filter(x => matchesDeviceQuery(x, q) && matchesSectionFilter(x, 'dashboard'));
+            const filtered = d.filter(x => isMine(x) && matchesDeviceQuery(x, q) && matchesSectionFilter(x, 'dashboard'));
             const shownRows = filtered.slice(0, q ? 20 : 8);
             const count = s => d.filter(x => x.stage === s).length;
             const scrapCount = count('Scrap');
@@ -1205,7 +1205,7 @@
                     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"><h3 class="font-bold text-sm text-slate-800 mb-3">Top Faults</h3><div class="h-60"><canvas id="chart-faults"></canvas></div></div>
                 </div>
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm mb-5"><h3 class="font-bold text-sm text-slate-800 mb-3">Category-wise Devices</h3><div class="h-72"><canvas id="chart-category"></canvas></div></div>
-                ${renderSearchBar('dashboard', 'Quick Serial / IMEI lookup...', filtered.length, d.length)}
+                ${renderSearchBar('dashboard', 'Quick Serial / IMEI lookup...', filtered.length, d.filter(isMine).length)}
                 ${renderBulkBar('dashboard', shownRows.map(x => x.id), `
                     ${['Admin', 'Supervisor'].includes(state.currentRole) ? `<select onchange="if(this.value){ bulkMoveStage(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] font-bold"><option value="">Move to Stage...</option><option value="Repair">Repair</option><option value="QC">QC</option><option value="Cleaning">Cleaning</option><option value="Packing">Packing</option><option value="Scrap">Scrap / BER</option></select>` : ''}
                     <button type="button" onclick="exportSelectedCSV()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Export CSV</button>
@@ -1680,7 +1680,7 @@
 
         // ---------- QC INSPECTION ----------
         function renderQC() {
-            const allList = state.devices.filter(d => d.stage === 'QC');
+            const allList = state.devices.filter(d => d.stage === 'QC' && inQueue(d));
             const q = state.sectionSearch.qc || '';
             const list = paged('qc', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'qc')));
             const qcTeam = getQCTeam();
@@ -1786,7 +1786,7 @@
 
         // ---------- CLEANING & SANITIZATION ----------
         function renderCleaning() {
-            const allList = state.devices.filter(d => d.stage === 'Cleaning');
+            const allList = state.devices.filter(d => d.stage === 'Cleaning' && inQueue(d));
             const q = state.sectionSearch.cleaning || '';
             const list = paged('cleaning', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'cleaning')));
             const cleaners = getCleaningTeam();
@@ -2070,7 +2070,7 @@
         function renderReports() {
             const isAdmin = state.currentRole === 'Admin';
             const isTechOnly = state.currentRole === 'Technician';
-            const scoped = isTechOnly ? state.devices.filter(d => d.tech === state.currentTech) : state.devices;
+            const scoped = state.devices.filter(isMine);
             const q = state.sectionSearch.reports || '';
             const list = paged('reports', scoped.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'reports')));
             document.getElementById('main-content').innerHTML = `
@@ -2143,7 +2143,7 @@
             const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rcms_selected.csv'; a.click();
         }
         function exportCSV(scrapOnly) {
-            const rows = scrapOnly ? state.devices.filter(d => d.stage === 'Scrap') : state.devices;
+            const rows = state.devices.filter(d => isMine(d) && (!scrapOnly || d.stage === 'Scrap'));
             const csv = ['ID,Serial,Category,Brand,Model,Stage,Tech,Faults,Solutions,Last Status Update'].concat(rows.map(d => [d.id, d.serial, d.category, d.brand, d.model, d.stage, d.tech || '', (d.faults || []).join('; '), (d.solutions || []).join('; '), d.statusDate ? formatDate(d.statusDate) : ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))).join('\n');
             const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rcms_report.csv'; a.click();
         }
@@ -2188,6 +2188,10 @@
         }
 
         // ---------- ROLE CHECKS ----------
+        const ownField = () => ({ 'Technician': 'tech', 'QC Team': 'qcPerson', 'Cleaning Team': 'cleaningPerson' })[state.currentRole];
+        // isMine: history and search. inQueue: work queues, where QC and Cleaning also see unassigned devices.
+        const isMine = d => !ownField() || d[ownField()] === state.currentUser;
+        const inQueue = d => isMine(d) || (state.currentRole !== 'Technician' && !d[ownField()]);
         function canAssign() { return ['Admin', 'Supervisor'].includes(state.currentRole); }
         function denyAssign() { showToast('Only Admin or Supervisor can assign tasks.', 'error'); renderCurrentView(); }
 
