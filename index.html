@@ -29,6 +29,8 @@
             #print-area, #print-area * { visibility: visible !important; }
             #print-area { position: fixed !important; left: 0; top: 0; width: 100%; background: white; padding: 16px; }
         }
+        body.no-assign .assign-only, body.no-assign select[onchange*="bulkAssign"] { display: none !important; }
+        body.no-assign select[onchange^="assignTech"], body.no-assign select[onchange^="assignQCPerson"], body.no-assign select[onchange^="assignCleaningPerson"] { pointer-events: none; opacity: .7; }
     </style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased overflow-x-hidden">
@@ -290,7 +292,7 @@
                         customer: d.customer || 'Walk-in / Internal', priority: d.priority || 'Normal',
                         issue: d.issue || '', reported_fault: d.reportedFault || '', stage: d.stage,
                         filter_result: d.filterResult || null, qc_source: d.qcSource || null, tech: d.tech || null,
-                        qc_person: d.qcPerson || null, cleaning_person: d.cleaningPerson || null, packing_accepted: !!d.packingAccepted,
+                        qc_person: d.qcPerson || null, cleaning_person: d.cleaningPerson || null, packing_accepted: !!d.packingAccepted, packing_person: d.packingPerson || null,
                         faults: d.faults || [], solutions: d.solutions || [], rework_count: d.reworkCount || 0,
                         qc_notes: d.qcNotes || '', scrap_reason: d.scrapReason || '', scrap_notes: d.scrapNotes || '',
                         intake_date: d.intakeDate || null
@@ -317,7 +319,7 @@
                         issue: r.issue || '', reportedFault: r.reported_fault || '', stage: r.stage || 'QC',
                         filterResult: r.filter_result || null, qcSource: r.qc_source || null, tech: r.tech || null,
                         qcPerson: r.qc_person || null, cleaningPerson: r.cleaning_person || null,
-                        packingAccepted: !!r.packing_accepted,
+                        packingAccepted: !!r.packing_accepted, packingPerson: r.packing_person || null, statusDate: r.status_updated_at || null,
                         faults: Array.isArray(r.faults) ? r.faults : [], solutions: Array.isArray(r.solutions) ? r.solutions : [],
                         reworkCount: r.rework_count || 0, qcNotes: r.qc_notes || '',
                         scrapReason: r.scrap_reason || '', scrapNotes: r.scrap_notes || '', intakeDate: r.intake_date || ''
@@ -338,6 +340,19 @@
                 savedLogs.clear();
                 (logRes.data || []).forEach(l => savedLogs.add(l.id));
                 lastUsers = JSON.stringify(usersPayload());
+                const { data: rules, error: ruleErr } = await sb.from('rcms_auto_rules').select('*');
+                if (ruleErr) showToast('Auto-ID rules: ' + ruleErr.message, 'error');
+                else if (rules.length) state.autoIdRules = rules;
+                else if (state.autoIdRules.length) await sb.from('rcms_auto_rules').upsert(state.autoIdRules);
+
+                const { data: items, error: listErr } = await sb.from('rcms_lists').select('*');
+                if (listErr) showToast('Fault/solution list: ' + listErr.message, 'error');
+                else {
+                    state.customItems = items;
+                    state.faults = [...new Set([...DEFAULT_FAULTS, ...items.filter(i => i.kind === 'fault').map(i => i.name)])];
+                    state.solutions = [...new Set([...DEFAULT_SOLUTIONS, ...items.filter(i => i.kind === 'solution').map(i => i.name)])];
+                }
+
                 sbReady = true;
                 if (state.currentRole) renderCurrentView();
                 subscribeSupabaseRealtime();
@@ -414,16 +429,182 @@
             return state.users.filter(u => u.role === 'Cleaning Team' && u.status === 'Active').map(u => u.name);
         }
 
-        const DEFAULT_FAULTS = [
-            'No Power', 'No Signal', 'Port Damaged', 'Indicator Faulty', 'Button Faulty',
-            'Wi-Fi Faulty', 'Video Faulty', 'Audio Faulty', 'Voice Faulty', 'Overheating', 'Bootloop'
-        ];
-        const DEFAULT_SOLUTIONS = [
-            'Power IC Replaced', 'Signal IC Replaced', 'Crystal Replaced', 'Capacitor Replaced',
-            'Resistor Replaced', 'Indicator Replaced', 'USB Port Replaced', 'HDMI Port Replaced',
-            'AV Port Replaced', 'Voice Port Replaced', 'LAN/WAN Port Replaced', 'Antenna Port Replaced',
-            'LNB Replaced', 'Firmware Reflashed'
-        ];
+        const FAULT_MAP = {
+ "Not Booting": {
+  "lte": [
+   "IC Replaced"
+  ],
+  "dtv": [
+   "IC Replaced"
+  ]
+ },
+ "No Signal": {
+  "lte": [
+   "Crystal Replaced",
+   "IC Replaced",
+   "SIM Port Replaced",
+   "Antenna Replaced",
+   "LT72-A Module Replaced"
+  ],
+  "dtv": [
+   "LNB Replaced"
+  ]
+ },
+ "No Power": {
+  "lte": [
+   "IC Replaced",
+   "Diode Replaced",
+   "DC Base Replaced",
+   "Resistor Replaced",
+   "Capacitor Replaced"
+  ],
+  "dtv": [
+   "U12 Replaced",
+   "U11 Replaced",
+   "UP04 Replaced",
+   "Diode Replaced",
+   "Capacitor Replaced"
+  ]
+ },
+ "Switch Faulty / Button Faulty": {
+  "lte": [
+   "Power Switch Replaced",
+   "Reset Button Replaced",
+   "Wi-Fi Button Replaced",
+   "WPS Button Replaced"
+  ],
+  "dtv": [
+   "Power Button Replaced",
+   "Up Controller Replaced",
+   "Down Controller Replaced"
+  ]
+ },
+ "Port Corroded / Damaged": {
+  "lte": [
+   "LAN/WAN Port Replaced",
+   "Tel Port Replaced",
+   "DC Base Replaced",
+   "SIM Port Replaced"
+  ],
+  "dtv": [
+   "HDMI Port Replaced",
+   "LAB Port Replaced",
+   "USB Port Replaced",
+   "AV Port Replaced",
+   "LAN/WAN Port Replaced"
+  ]
+ },
+ "Cannot Upgrade": {
+  "lte": [
+   "Common"
+  ],
+  "dtv": [
+   "Common"
+  ]
+ },
+ "Indicator Faulty": {
+  "lte": [
+   "Indicator Replaced",
+   "Resistor Replaced"
+  ],
+  "dtv": [
+   "Indicator Replaced",
+   "Resistor Replaced"
+  ]
+ },
+ "Wi-Fi Faulty": {
+  "lte": [
+   "IC Replaced"
+  ],
+  "dtv": [
+   "IC Replaced"
+  ]
+ },
+ "Antenna Damaged": {
+  "lte": [
+   "Antenna Replaced"
+  ],
+  "dtv": []
+ },
+ "Ext. Antenna Not Detected": {
+  "lte": [
+   "Antenna Port Replaced"
+  ],
+  "dtv": []
+ },
+ "Voice Port LED Faulty": {
+  "lte": [
+   "Voice Port LED Replaced"
+  ],
+  "dtv": []
+ },
+ "LAN Port LED Faulty": {
+  "lte": [
+   "LAN/WAN Port LED Replaced"
+  ],
+  "dtv": []
+ },
+ "Login Fail": {
+  "lte": [],
+  "dtv": []
+ },
+ "Battery Not Detected": {
+  "lte": [
+   "Battery Pin Replaced",
+   "IC Replaced"
+  ],
+  "dtv": []
+ },
+ "Display Faulty": {
+  "lte": [
+   "Display Replaced"
+  ],
+  "dtv": []
+ },
+ "Keypad Faulty": {
+  "lte": [
+   "Keypad Replaced"
+  ],
+  "dtv": []
+ },
+ "Details Erased": {
+  "lte": [],
+  "dtv": []
+ },
+ "After Reset No Signal": {
+  "lte": [
+   "LT72-A Module Replaced"
+  ],
+  "dtv": []
+ },
+ "High Tx Power": {
+  "lte": [
+   "Antenna Replaced"
+  ],
+  "dtv": []
+ },
+ "Cannot Login to ODU": {
+  "lte": [],
+  "dtv": []
+ },
+ "Other": {
+  "lte": [],
+  "dtv": []
+ }
+};
+        const DEFAULT_FAULTS = Object.keys(FAULT_MAP);
+        const DEFAULT_SOLUTIONS = [...new Set(Object.values(FAULT_MAP).flatMap(x => [...x.lte, ...x.dtv]))];
+        const isDTV = d => /dtv|set.?top|stb|decoder|\btv\b/i.test(`${d.category} ${d.model}`);
+        function solutionsFor(d) {
+            const type = isDTV(d) ? 'dtv' : 'lte';
+            const faults = d.faults || [];
+            if (!faults.length) return [];
+            const mapped = faults.map(f => FAULT_MAP[f]?.[type] || []);
+            // a fault with no listed solution offers the full list, so the device can still move on
+            if (mapped.some(list => !list.length)) return state.solutions;
+            const custom = state.solutions.filter(x => !DEFAULT_SOLUTIONS.includes(x));
+            return [...new Set([...mapped.flat(), ...custom])];
+        }
         const SCRAP_REASONS = [
             'Mainboard Burned / Shorted', 'Water / Liquid Corrosion', 'Repair Cost Exceeds Value (BER)',
             'Cracked PCB / Physical Damage', 'Obsolete / Parts Unavailable', 'CPU / BGA Dead'
@@ -491,18 +672,20 @@
             { id: 'cleaning', label: 'Cleaning Section', icon: 'fa-spray-can-sparkles', title: 'Cleaning & Sanitization', sub: 'Assign cleaning staff, sanitize devices, and route directly to Packing' },
             { id: 'packing', label: 'Packing & Labels', icon: 'fa-box-open', title: 'Packing & Dispatch', sub: 'Final check (Accept Packing), print high-contrast courier labels, and dispatch' },
             { id: 'scrap', label: 'Scrap / BER', icon: 'fa-trash-can', title: 'Scrap / BER Queue', sub: 'Beyond Economic Repair units, disposal tags, and recovery' },
+            { id: 'dispatch', label: 'Dispatched', icon: 'fa-truck-fast', title: 'Dispatched Devices', sub: 'All dispatched serial numbers' },
             { id: 'reports', label: 'Reports & Export', icon: 'fa-file-csv', title: 'Reports & CSV Export', sub: 'Searchable repair ledger with CSV and print reports' },
+            { id: 'lists', label: 'Faults & Solutions', icon: 'fa-list-check', title: 'Faults & Solutions', sub: 'Manage the selectable fault and solution lists' },
             { id: 'autoid', label: 'Auto-ID Rules', icon: 'fa-wand-magic-sparkles', title: 'Device Auto-ID Rule Engine', sub: 'Configure prefix, contains, and regex rules for Serial / IMEI' },
             { id: 'users', label: 'User Management', icon: 'fa-users-gear', title: 'User Account Management', sub: 'Approve pending registrations, edit roles, and manage staff' }
         ];
 
         const ROLE_MENUS = {
-            'Admin': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports', 'autoid', 'users'],
-            'Supervisor': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports'],
+            'Admin': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'dispatch', 'reports', 'lists', 'autoid', 'users'],
+            'Supervisor': ['dashboard', 'register', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'dispatch', 'reports', 'lists'],
             'Technician': ['dashboard', 'repair', 'scrap', 'reports'],
             'QC Team': ['dashboard', 'qc', 'reports'],
             'Cleaning Team': ['dashboard', 'cleaning', 'reports'],
-            'Packing Team': ['dashboard', 'packing', 'reports']
+            'Packing Team': ['dashboard', 'packing', 'scrap', 'dispatch', 'reports']
         };
 
         // ---------- PERSISTENCE ----------
@@ -547,6 +730,10 @@
         }
 
         function saveState() {
+            state.devices.forEach(d => {
+                const prev = lastSaved.get(d.id);
+                if (!prev || !prev.includes(`"stage":"${d.stage}"`)) d.statusDate = new Date().toISOString();
+            });
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
                 devices: [], users: state.users, faults: state.faults,
                 solutions: state.solutions, autoIdRules: state.autoIdRules, taskLogs: state.taskLogs
@@ -662,6 +849,7 @@
         function enterApp(role, userName) {
             state.currentRole = role;
             state.currentUser = userName;
+            document.body.classList.toggle('no-assign', !canAssign());
             const techs = getTechnicians();
             state.currentTech = role === 'Technician' ? userName : (techs[0] || '');
             document.getElementById('auth-overlay').classList.add('hidden');
@@ -735,7 +923,7 @@
             const handlers = {
                 dashboard: renderDashboard, register: renderRegister, repair: renderRepair,
                 qc: renderQC, cleaning: renderCleaning, packing: renderPacking, scrap: renderScrap,
-                reports: renderReports, autoid: renderAutoIdRules, users: renderUserManagement
+                reports: renderReports, lists: renderLists, dispatch: renderDispatch, autoid: renderAutoIdRules, users: renderUserManagement
             };
             (handlers[state.currentView] || renderDashboard)();
         }
@@ -837,6 +1025,7 @@
             if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
         }
         function clearSectionSearch(section) {
+            Object.assign(state.sectionFilters[section] || {}, { person: '', model: '', category: '' });
             pageNo[section] = 0;
             state.sectionSearch[section] = '';
             if (state.sectionFilters[section]) {
@@ -851,12 +1040,29 @@
             state.sectionFilters[section][key] = val; renderCurrentView();
         }
 
+        function esc(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+        const assignedPeople = d => [d.tech, d.qcPerson, d.cleaningPerson, d.packingPerson].filter(Boolean);
+        const formatDate = v => v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+        const updatedLine = d => `<div class="text-[10px] text-slate-400">Status updated: ${formatDate(d.statusDate)}</div>`;
+        function filterSelects(section) {
+            const f = state.sectionFilters[section] || {};
+            const select = (key, label, values) => `<select onchange="setSectionFilter('${section}', '${key}', this.value)" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 max-w-[180px]"><option value="">${label}</option>${[...new Set(values.filter(Boolean))].sort().map(v => `<option value="${esc(v)}" ${f[key] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+            return select('person', 'All Persons', state.devices.flatMap(assignedPeople))
+                + select('category', 'All Categories', state.devices.map(d => d.category))
+                + select('model', 'All Models', state.devices.map(d => d.model));
+        }
+
         function matchesSectionFilter(d, section) {
             const f = state.sectionFilters[section];
             if (!f) return true;
             if (f.stage && d.stage !== f.stage) return false;
-            if (f.dateFrom && d.intakeDate && d.intakeDate < f.dateFrom) return false;
-            if (f.dateTo && d.intakeDate && d.intakeDate > f.dateTo) return false;
+            if (f.person && !assignedPeople(d).includes(f.person)) return false;
+            if (f.model && d.model !== f.model) return false;
+            if (f.category && d.category !== f.category) return false;
+            const day = section === 'dispatch' ? (d.statusDate ? new Date(d.statusDate).toLocaleDateString('en-CA') : '') : d.intakeDate;
+            if (section === 'dispatch' && (f.dateFrom || f.dateTo) && !day) return false;
+            if (f.dateFrom && day && day < f.dateFrom) return false;
+            if (f.dateTo && day && day > f.dateTo) return false;
             if (f.status) {
                 if (f.status === 'InitialFiltering' && d.qcSource !== 'Intake') return false;
                 if (f.status === 'FF' && d.filterResult !== 'FF') return false;
@@ -882,8 +1088,8 @@
             const f = state.sectionFilters[section] || {};
             const hasStageFilter = (section === 'dashboard' || section === 'reports');
             const hasStatusFilter = ['dashboard', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports'].includes(section);
-            const hasDateFilter = ['dashboard', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports'].includes(section);
-            const activeCount = (f.stage ? 1 : 0) + (f.status ? 1 : 0) + (f.dateFrom ? 1 : 0) + (f.dateTo ? 1 : 0) + (val ? 1 : 0);
+            const hasDateFilter = ['dispatch', 'dashboard', 'repair', 'qc', 'cleaning', 'packing', 'scrap', 'reports'].includes(section);
+            const activeCount = (f.stage ? 1 : 0) + (f.status ? 1 : 0) + (f.dateFrom ? 1 : 0) + (f.dateTo ? 1 : 0) + (val ? 1 : 0) + (f.person ? 1 : 0) + (f.model ? 1 : 0) + (f.category ? 1 : 0);
             const stageOptions = ['Repair', 'QC', 'Cleaning', 'Packing', 'Scrap', 'Completed'];
             const statusOptions = section === 'qc'
                 ? [{ v: 'InitialFiltering', l: 'Initial Filtering' }, { v: 'FromRepair', l: 'From Repair' }, { v: 'FromCleaning', l: 'From Cleaning' }, { v: 'Rework', l: 'Rework Only' }, { v: 'High', l: 'High / Urgent' }]
@@ -905,6 +1111,7 @@
                 </div>` : ''}
                 ${hasStageFilter ? `<select onchange="setSectionFilter('${section}', 'stage', this.value)" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700"><option value="">All Stages</option>${stageOptions.map(s => `<option value="${s}" ${f.stage === s ? 'selected' : ''}>${s === 'Scrap' ? 'Scrap / BER' : s}</option>`).join('')}</select>` : ''}
                 ${hasStatusFilter ? `<select onchange="setSectionFilter('${section}', 'status', this.value)" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700"><option value="">All Status</option>${statusOptions.map(o => `<option value="${o.v}" ${f.status === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}</select>` : ''}
+                ${section !== 'register' ? filterSelects(section) : ''}
                 ${activeCount > 0 ? `<button type="button" onclick="clearSectionSearch('${section}')" class="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold"><i class="fa-solid fa-filter-circle-xmark mr-1"></i>Reset</button>` : ''}
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap">${shown} / ${total} shown</span>
             </div>`;
@@ -966,7 +1173,7 @@
                     return dt.getMonth() === now.getMonth() && dt.getFullYear() === now.getFullYear();
                 });
                 const summary = {};
-                filteredLogs.forEach(l => {
+                filteredLogs.filter(l => l.section !== 'Admin').forEach(l => {
                     const k = `${l.section}|||${l.person}`;
                     if (!summary[k]) summary[k] = { section: l.section, person: l.person, repaired: 0, scrap: 0, pass: 0, fail: 0, cleaned: 0, dispatched: 0, total: 0 };
                     const r = summary[k];
@@ -1014,7 +1221,7 @@
                             <td class="px-3 py-2.5"><input type="checkbox" ${state.selectedIds.includes(x.id) ? 'checked' : ''} onchange="toggleSelectDevice('${x.id}', this.checked)" class="h-4 w-4 accent-indigo-600 rounded"></td>
                             <td class="px-4 py-2.5 font-mono font-bold cursor-pointer" onclick="globalFindSerial('${x.serial}')">${x.serial}<div class="text-[10px] font-sans text-slate-400">${x.id}</div></td>
                             <td class="px-4 py-2.5"><strong>${x.category}</strong> · ${x.brand}<div class="text-[11px] text-slate-500">${x.model}</div></td>
-                            <td class="px-4 py-2.5">${stageBadge(x.stage)}</td>
+                            <td class="px-4 py-2.5">${stageBadge(x.stage)}${updatedLine(x)}</td>
                             <td class="px-4 py-2.5">${x.filterResult ? `<span class="px-2 py-0.5 rounded font-bold ${x.filterResult === 'FF' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">${x.filterResult}</span>` : '—'}</td>
                             <td class="px-4 py-2.5 text-slate-600">${x.tech || 'Unassigned'}</td>
                             ${isAdmin ? `<td class="px-4 py-2.5"><button onclick="deleteDevice('${x.id}')" class="text-rose-600 hover:text-rose-800 font-bold" title="Delete"><i class="fa-solid fa-trash"></i></button></td>` : ''}
@@ -1076,7 +1283,7 @@
                         </div>
                         <div>
                             <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Multiple Serial Numbers (Optional — one per line or comma-separated)</label>
-                            <textarea id="reg-multi-serials" rows="3" oninput="const s=document.getElementById('reg-serial'); if(s) s.required = !(this.value.trim() || document.getElementById('reg-serial-damaged')?.checked);" placeholder="Paste or scan multiple serials here to register all at once..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:border-indigo-500 focus:outline-none"></textarea>
+                            <textarea id="reg-multi-serials" rows="3" oninput="handleMultiInput(this.value)" placeholder="Paste or scan multiple serials here to register all at once..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:border-indigo-500 focus:outline-none"></textarea>
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div><label class="block text-xs font-bold uppercase text-slate-600 mb-1">Category *</label><input id="reg-category" type="text" required placeholder="ONT / Router" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"></div>
@@ -1111,6 +1318,14 @@
                 </div>
             </div>`;
             renderExcelPreview();
+        }
+
+        function handleMultiInput(value) {
+            const list = value.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+            document.getElementById('reg-serial').required = !(list.length || document.getElementById('reg-serial-damaged')?.checked);
+            const allMatch = list.length > 0 && list.every(matchAutoIdRule);
+            document.getElementById('reg-category').required = !allMatch;
+            document.getElementById('reg-model').required = !allMatch;
         }
 
         function handleIntakeSerialInput(val) {
@@ -1296,7 +1511,7 @@
             const list = paged('repair', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'repair')));
 
             document.getElementById('main-content').innerHTML = `
-                <div class="bg-white rounded-2xl border border-amber-200 p-4 mb-4 shadow-sm space-y-3">
+                <div class="assign-only bg-white rounded-2xl border border-amber-200 p-4 mb-4 shadow-sm space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="text-xs font-extrabold uppercase text-amber-800"><i class="fa-solid fa-user-check mr-1"></i> Bulk Update Technician (Multiple Serials / Excel)</span>
                         <div class="flex gap-2">
@@ -1323,9 +1538,9 @@
                             <div class="flex items-start gap-2.5">
                                 <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-1 accent-indigo-600 rounded">
                                 <div><span class="font-mono font-extrabold text-sm">${d.serial}</span> <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">${d.id}</span>
-                                <div class="text-xs text-slate-500">${d.category} · ${d.brand} · ${d.model}</div></div>
+                                <div class="text-xs text-slate-500">${d.category} · ${d.brand} · ${d.model}</div>${updatedLine(d)}</div>
                             </div>
-                            ${isAdmin || (isSupervisor && !d.tech) ? `<select onchange="assignTech('${d.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-800"><option value="">Unassigned</option>${techs.map(t => `<option value="${t}" ${d.tech === t ? 'selected' : ''}>${t}</option>`).join('')}</select>` : `<span class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">${d.tech || 'Unassigned'}</span>`}
+                            ${isAdmin || isSupervisor ? `<select onchange="assignTech('${d.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-800"><option value="">Unassigned</option>${techs.map(t => `<option value="${t}" ${d.tech === t ? 'selected' : ''}>${t}</option>`).join('')}</select>` : `<span class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">${d.tech || 'Unassigned'}</span>`}
                         </div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div class="bg-rose-50/60 border border-rose-200 rounded-xl p-3 space-y-2">
@@ -1336,7 +1551,7 @@
                             <div class="bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 space-y-2">
                                 <label class="block text-[11px] font-extrabold uppercase text-emerald-700">Repair Solution List (Required *)</label>
                                 <div class="flex flex-wrap gap-1">${(d.solutions || []).map(s => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">${s} <button onclick="toggleDevTag('${d.id}','solutions','${s.replace(/'/g, "\\'")}')">×</button></span>`).join('') || `<span class="text-[11px] text-emerald-500">Required before sending to QC</span>`}</div>
-                                <select onchange="if(this.value){ toggleDevTag('${d.id}','solutions',this.value); this.value=''; }" class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs"><option value="">+ Add solution...</option>${state.solutions.map(s => `<option value="${s}">${s}</option>`).join('')}</select>
+                                <select onchange="if(this.value){ toggleDevTag('${d.id}','solutions',this.value); this.value=''; }" class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs"><option value="">${(d.faults || []).length ? '+ Add solution...' : 'Select a fault first'}</option>${solutionsFor(d).map(s => `<option value="${s}">${s}</option>`).join('')}</select>
                             </div>
                         </div>
                         <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -1348,14 +1563,17 @@
         }
 
         function assignTech(id, tech) {
+            if (!canAssign()) return denyAssign();
             const dev = state.devices.find(d => d.id === id); if (!dev) return;
             dev.tech = tech || null; saveState(); showToast(`Assigned ${dev.serial} to ${dev.tech || 'Unassigned'}.`, 'info'); renderCurrentView();
         }
         function bulkAssignTech(tech) {
+            if (!canAssign()) return denyAssign();
             let n = 0; state.devices.forEach(d => { if (state.selectedIds.includes(d.id) && d.stage === 'Repair') { d.tech = tech; n++; } });
             state.selectedIds = []; saveState(); showToast(`Assigned ${n} device(s) to ${tech}.`, 'success'); renderCurrentView();
         }
         function assignMultipleSerialsToTech() {
+            if (!canAssign()) return denyAssign();
             const person = document.getElementById('repair-bulk-person')?.value || '';
             const raw = (document.getElementById('repair-multi-serials')?.value || '').trim();
             if (!person) { showToast('Select a Technician first.', 'error'); return; }
@@ -1372,6 +1590,7 @@
             XLSX.writeFile(wb, 'RCMS_Repair_Bulk_Assign_Template.xlsx');
         }
         function importRepairExcel(e) {
+            if (!canAssign()) return denyAssign();
             const file = e.target?.files?.[0]; if (!file) return; e.target.value = '';
             const fallback = document.getElementById('repair-bulk-person')?.value || '';
             const reader = new FileReader();
@@ -1461,7 +1680,7 @@
             const qcTeam = getQCTeam();
 
             document.getElementById('main-content').innerHTML = `
-                <div class="bg-white rounded-2xl border border-purple-200 p-4 mb-4 shadow-sm space-y-3">
+                <div class="assign-only bg-white rounded-2xl border border-purple-200 p-4 mb-4 shadow-sm space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="text-xs font-extrabold uppercase text-purple-800"><i class="fa-solid fa-user-check mr-1"></i> Bulk Update QC Person (Multiple Serials / Excel)</span>
                         <div class="flex gap-2">
@@ -1491,7 +1710,7 @@
                                 <div>
                                     <span class="font-mono font-extrabold text-sm">${d.serial}</span>
                                     <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800 ml-1">${fromIntake ? 'Initial Filtering' : 'From ' + (d.qcSource || 'Repair')}</span>
-                                    <div class="text-xs text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>
+                                    <div class="text-xs text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>${updatedLine(d)}
                                 </div>
                             </div>
                             <select onchange="assignQCPerson('${d.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border border-purple-200 bg-purple-50 text-xs font-bold text-purple-800"><option value="">Unassigned QC</option>${qcTeam.map(p => `<option value="${p}" ${d.qcPerson === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
@@ -1518,10 +1737,12 @@
         }
 
         function assignQCPerson(id, person) {
+            if (!canAssign()) return denyAssign();
             const dev = state.devices.find(d => d.id === id); if (!dev) return;
             dev.qcPerson = person || null; saveState(); showToast(`Assigned QC Person: ${dev.qcPerson || 'Unassigned'}.`, 'info'); renderCurrentView();
         }
         function bulkAssignQCPerson(person) {
+            if (!canAssign()) return denyAssign();
             let n = 0; state.devices.forEach(d => { if (state.selectedIds.includes(d.id) && d.stage === 'QC') { d.qcPerson = person; n++; } });
             state.selectedIds = []; saveState(); showToast(`Assigned ${n} device(s) to ${person}.`, 'success'); renderCurrentView();
         }
@@ -1565,7 +1786,7 @@
             const cleaners = getCleaningTeam();
 
             document.getElementById('main-content').innerHTML = `
-                <div class="bg-white rounded-2xl border border-cyan-200 p-4 mb-4 shadow-sm space-y-3">
+                <div class="assign-only bg-white rounded-2xl border border-cyan-200 p-4 mb-4 shadow-sm space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="text-xs font-extrabold uppercase text-cyan-800"><i class="fa-solid fa-spray-can-sparkles mr-1"></i> Assign Cleaning Person (Multiple Serials / Excel)</span>
                         <div class="flex gap-2">
@@ -1592,7 +1813,7 @@
                                 <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-1 accent-indigo-600 rounded">
                                 <div class="min-w-0">
                                     <div class="font-mono font-extrabold text-sm text-slate-900 truncate">${d.serial}</div>
-                                    <div class="text-[11px] text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>
+                                    <div class="text-[11px] text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>${updatedLine(d)}
                                 </div>
                             </div>
                             ${stageBadge(d.stage)}
@@ -1604,14 +1825,17 @@
         }
 
         function assignCleaningPerson(id, person) {
+            if (!canAssign()) return denyAssign();
             const dev = state.devices.find(d => d.id === id); if (!dev) return;
             dev.cleaningPerson = person || null; saveState(); showToast(`Assigned Cleaner: ${dev.cleaningPerson || 'Unassigned'}.`, 'info'); renderCurrentView();
         }
         function bulkAssignCleaningPerson(person) {
+            if (!canAssign()) return denyAssign();
             let n = 0; state.devices.forEach(d => { if (state.selectedIds.includes(d.id) && d.stage === 'Cleaning') { d.cleaningPerson = person; n++; } });
             state.selectedIds = []; saveState(); showToast(`Assigned ${n} device(s) to ${person}.`, 'success'); renderCurrentView();
         }
         function assignMultipleSerialsToCleaner() {
+            if (!canAssign()) return denyAssign();
             const person = document.getElementById('clean-bulk-person')?.value || '';
             const raw = (document.getElementById('clean-multi-serials')?.value || '').trim();
             if (!person) { showToast('Select a Cleaning Person first.', 'error'); return; }
@@ -1628,6 +1852,7 @@
             XLSX.writeFile(wb, 'RCMS_Cleaning_Bulk_Assign_Template.xlsx');
         }
         function importCleaningExcel(e) {
+            if (!canAssign()) return denyAssign();
             const file = e.target?.files?.[0]; if (!file) return; e.target.value = '';
             const fallback = document.getElementById('clean-bulk-person')?.value || '';
             const reader = new FileReader();
@@ -1672,6 +1897,18 @@
             const q = state.sectionSearch.packing || '';
             const list = paged('packing', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'packing')));
             document.getElementById('main-content').innerHTML = `
+                <div class="bg-white rounded-2xl border border-blue-200 p-4 mb-4 shadow-sm space-y-3">
+                    <span class="text-xs font-extrabold uppercase text-blue-800">Bulk Update Packing (Paste / Scan Serials)</span>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <select id="pack-bulk-person" class="assign-only px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"><option value="">Select Packing Person...</option>${state.users.filter(u => u.role === 'Packing Team' && u.status === 'Active').map(u => `<option value="${esc(u.name)}">${esc(u.name)}</option>`).join('')}</select>
+                        <textarea id="pack-multi-serials" rows="3" placeholder="One serial per line or comma-separated..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"></textarea>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="bulkPastePacking('assign')" class="assign-only px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold">Assign Person</button>
+                        <button type="button" onclick="bulkPastePacking('accept')" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Accept Packing</button>
+                        <button type="button" onclick="bulkPastePacking('dispatch')" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Dispatch</button>
+                    </div>
+                </div>
                 ${renderSearchBar('packing', 'Filter Packing & Dispatch queue...', list.length, allList.length)}
                 ${pager('packing')}
                 ${renderBulkBar('packing', list.map(d => d.id), `
@@ -1686,7 +1923,7 @@
                                 <input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 mt-1 accent-indigo-600 rounded">
                                 <div class="min-w-0">
                                     <div class="font-mono font-extrabold text-sm text-slate-900 truncate">${d.serial}</div>
-                                    <div class="text-[11px] text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>
+                                    <div class="text-[11px] text-slate-500">${d.id} · ${d.category} · ${d.brand} ${d.model}</div>${updatedLine(d)}
                                 </div>
                             </div>
                             ${stageBadge(d.stage)}
@@ -1703,6 +1940,26 @@
                 `).join('')}</div>` : emptySearchState('packing', q, 'No devices currently waiting in Packing & Dispatch.')}`;
         }
 
+        function bulkPastePacking(action) {
+            const person = document.getElementById('pack-bulk-person').value;
+            const serials = [...new Set(document.getElementById('pack-multi-serials').value.split(/[\n,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean))];
+            if (!serials.length) { showToast('Enter at least one Serial Number.', 'error'); return; }
+            if (action === 'assign' && !person) { showToast('Select a Packing Person first.', 'error'); return; }
+            if (action === 'assign' && !canAssign()) return denyAssign();
+            const wanted = new Set(serials);
+            let n = 0;
+            state.devices.forEach(d => {
+                if (d.stage !== 'Packing' || !wanted.has((d.serial || '').toUpperCase())) return;
+                if (action === 'dispatch' && !d.packingAccepted) return;
+                if (person) d.packingPerson = person;
+                if (action === 'accept') d.packingAccepted = true;
+                if (action === 'dispatch') { d.stage = 'Completed'; logTask(d, 'Packing', 'Dispatched', d.packingPerson || state.currentUser); }
+                n++;
+            });
+            saveState(); renderCurrentView();
+            showToast(`${n} device(s) updated from ${serials.length} serial(s).`, n ? 'success' : 'warning');
+        }
+
         function triageDevice(id, result) {
             const dev = state.devices.find(d => d.id === id); if (!dev) return;
             dev.filterResult = result; dev.qcSource = null; dev.stage = result === 'NFF' ? 'Cleaning' : 'Repair';
@@ -1710,6 +1967,7 @@
             saveState(); showToast(`${dev.serial} marked ${result} → sent to ${dev.stage}.`, 'success'); renderCurrentView();
         }
         function assignMultipleSerialsToQC() {
+            if (!canAssign()) return denyAssign();
             const person = document.getElementById('qc-bulk-person')?.value || '';
             const raw = (document.getElementById('qc-multi-serials')?.value || '').trim();
             if (!person) { showToast('Select a QC Person first.', 'error'); return; }
@@ -1726,6 +1984,7 @@
             XLSX.writeFile(wb, 'RCMS_QC_Bulk_Assign_Template.xlsx');
         }
         function importQCExcel(e) {
+            if (!canAssign()) return denyAssign();
             const file = e.target?.files?.[0]; if (!file) return; e.target.value = '';
             const fallback = document.getElementById('qc-bulk-person')?.value || '';
             const reader = new FileReader();
@@ -1791,12 +2050,13 @@
             const filtered = paged('scrap', allScrapped.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'scrap')));
             const canRecover = ['Admin', 'Supervisor'].includes(state.currentRole);
             document.getElementById('main-content').innerHTML = `
+                ${canDispatchScrap() ? `<div class="bg-white rounded-2xl border border-rose-200 p-4 mb-4 flex flex-wrap gap-3"><textarea id="scrap-serials" rows="2" placeholder="Paste/scan scrap serials to dispatch..." class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border text-xs font-mono"></textarea><button type="button" onclick="dispatchScrapPasted()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Dispatch Entered Serials</button></div>` : ''}
                 ${renderSearchBar('scrap', 'Filter Scrap / BER queue...', filtered.length, allScrapped.length)}
                 ${pager('scrap')}
                 ${filtered.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">${filtered.map(d => `<div class="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm space-y-3">
-                    <div class="flex justify-between"><div><span class="font-mono font-bold text-sm">${d.serial}</span><div class="text-xs text-slate-500">${d.id} · ${d.category}</div></div><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Scrap / BER</span></div>
+                    <div class="flex justify-between"><div><span class="font-mono font-bold text-sm">${d.serial}</span><div class="text-xs text-slate-500">${d.id} · ${d.category}</div>${updatedLine(d)}</div><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Scrap / BER</span></div>
                     <div class="text-xs bg-rose-50 p-3 rounded-xl"><strong>Reason:</strong> ${d.scrapReason || 'Unspecified'}</div>
-                    <div class="flex gap-2"><button onclick="printLabel('${d.id}', 'scrap')" class="flex-1 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Disposal Tag</button>${canRecover ? `<button onclick="const dev=state.devices.find(x=>x.id==='${d.id}'); if(dev){ dev.stage='Repair'; saveState(); renderCurrentView(); }" class="flex-1 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold">Recover</button>` : ''}</div>
+                    <div class="flex gap-2">${canDispatchScrap() ? `<button onclick="dispatchScrap(x => x.id === '${d.id}')" class="flex-1 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Dispatch</button>` : ''}<button onclick="printLabel('${d.id}', 'scrap')" class="flex-1 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Disposal Tag</button>${canRecover ? `<button onclick="const dev=state.devices.find(x=>x.id==='${d.id}'); if(dev){ dev.stage='Repair'; dev.scrapReason=''; dev.scrapNotes=''; saveState(); renderCurrentView(); }" class="flex-1 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold">Recover</button>` : ''}</div>
                 </div>`).join('')}</div>` : emptySearchState('scrap', q, 'No scrapped / BER devices.')}`;
         }
 
@@ -1812,6 +2072,7 @@
                 ${pager('reports')}
                 ${renderBulkBar('reports', list.map(d => d.id), `
                     <button type="button" onclick="exportSelectedCSV()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Export Selected CSV</button>
+                    ${isAdmin ? `<button type="button" onclick="changeStage([...state.selectedIds], 'back')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold">Back one step</button><button type="button" onclick="changeStage([...state.selectedIds], 'reset')" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold">Reset</button>` : ''}
                     ${isAdmin ? `<button type="button" onclick="bulkDeleteSelected()" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">Delete</button>` : ''}
                 `)}
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1821,23 +2082,129 @@
                         <tbody class="divide-y divide-slate-100">${list.map(d => `<tr class="hover:bg-slate-50">
                             <td class="px-3 py-2.5"><input type="checkbox" ${state.selectedIds.includes(d.id) ? 'checked' : ''} onchange="toggleSelectDevice('${d.id}', this.checked)" class="h-4 w-4 accent-indigo-600 rounded"></td>
                             <td class="px-4 py-2.5 font-mono">${d.id}</td><td class="px-4 py-2.5 font-mono font-bold">${d.serial}</td>
-                            <td class="px-4 py-2.5">${d.category} · ${d.brand}</td><td class="px-4 py-2.5">${stageBadge(d.stage)}</td>
+                            <td class="px-4 py-2.5">${d.category} · ${d.brand}</td><td class="px-4 py-2.5">${stageBadge(d.stage)}${updatedLine(d)}</td>
                             <td class="px-4 py-2.5">${d.tech || '—'}</td><td class="px-4 py-2.5">${(d.faults || []).join(', ') || '—'}</td>
                             <td class="px-4 py-2.5">${(d.solutions || []).join(', ') || '—'}</td>
-                            ${isAdmin ? `<td class="px-4 py-2.5"><button onclick="deleteDevice('${d.id}')" class="text-rose-600 hover:text-rose-800 font-bold"><i class="fa-solid fa-trash"></i></button></td>` : ''}
+                            ${isAdmin ? `<td class="px-4 py-2.5 whitespace-nowrap"><button onclick="changeStage(['${d.id}'], 'back')" class="mr-2 text-amber-700 font-bold">Back</button><button onclick="changeStage(['${d.id}'], 'reset')" class="mr-2 text-indigo-700 font-bold">Reset</button><button onclick="deleteDevice('${d.id}')" class="text-rose-600 hover:text-rose-800 font-bold"><i class="fa-solid fa-trash"></i></button></td>` : ''}
                         </tr>`).join('') || `<tr><td colspan="${isAdmin ? 9 : 8}" class="px-4 py-8 text-center text-slate-400">No devices.</td></tr>`}</tbody>
                     </table></div>
                 </div>`;
         }
+        function applyStageChange(d, mode) {
+            if (mode === 'reset') {
+                d.stage = 'QC'; d.qcSource = 'Intake'; d.filterResult = null;
+            } else if (d.stage === 'Completed' && d.scrapReason) {
+                d.stage = 'Scrap';
+            } else if (d.stage === 'Completed') {
+                d.stage = 'Packing';
+            } else if (d.stage === 'Packing') {
+                d.stage = 'Cleaning';
+            } else if (d.stage === 'Cleaning') {
+                d.stage = 'QC'; d.qcSource = d.filterResult === 'FF' ? 'Repair' : 'Intake';
+                if (d.qcSource === 'Intake') d.filterResult = null;
+            } else if (d.stage === 'QC' && d.qcSource === 'Repair') {
+                d.stage = 'Repair'; d.qcSource = null;
+            } else if (d.stage === 'QC' && d.qcSource === 'Cleaning') {
+                d.stage = 'Cleaning'; d.qcSource = null;
+            } else if (d.stage === 'Repair') {
+                d.stage = 'QC'; d.qcSource = 'Intake'; d.filterResult = null;
+            } else if (d.stage === 'Scrap') {
+                d.stage = 'Repair'; d.scrapReason = ''; d.scrapNotes = '';
+            } else {
+                return false;
+            }
+            d.packingAccepted = false;
+            return true;
+        }
+        function changeStage(ids, mode) {
+            if (state.currentRole !== 'Admin') { showToast('Only Admin can do this.', 'error'); return; }
+            const label = mode === 'reset' ? 'Reset to Initial Filtering' : 'Move back one step';
+            if (!ids.length || !confirm(`${label}: ${ids.length} device(s)?`)) return;
+            let n = 0;
+            state.devices.forEach(d => {
+                if (ids.includes(d.id) && applyStageChange(d, mode)) {
+                    logTask(d, 'Admin', mode === 'reset' ? 'Reset' : 'Back'); n++;
+                }
+            });
+            state.selectedIds = []; saveState();
+            showToast(n ? `${label}: ${n} device(s) updated.` : 'Nothing to change.', n ? 'success' : 'info');
+            renderCurrentView();
+        }
+
         function exportSelectedCSV() {
             const rows = state.devices.filter(d => state.selectedIds.includes(d.id)); if (!rows.length) return;
-            const csv = ['ID,Serial,Category,Brand,Model,Stage,Tech,Faults,Solutions'].concat(rows.map(d => [d.id, d.serial, d.category, d.brand, d.model, d.stage, d.tech || '', (d.faults || []).join('; '), (d.solutions || []).join('; ')].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))).join('\n');
+            const csv = ['ID,Serial,Category,Brand,Model,Stage,Tech,Faults,Solutions,Last Status Update'].concat(rows.map(d => [d.id, d.serial, d.category, d.brand, d.model, d.stage, d.tech || '', (d.faults || []).join('; '), (d.solutions || []).join('; '), d.statusDate ? formatDate(d.statusDate) : ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))).join('\n');
             const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rcms_selected.csv'; a.click();
         }
         function exportCSV(scrapOnly) {
             const rows = scrapOnly ? state.devices.filter(d => d.stage === 'Scrap') : state.devices;
-            const csv = ['ID,Serial,Category,Brand,Model,Stage,Tech,Faults,Solutions'].concat(rows.map(d => [d.id, d.serial, d.category, d.brand, d.model, d.stage, d.tech || '', (d.faults || []).join('; '), (d.solutions || []).join('; ')].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))).join('\n');
+            const csv = ['ID,Serial,Category,Brand,Model,Stage,Tech,Faults,Solutions,Last Status Update'].concat(rows.map(d => [d.id, d.serial, d.category, d.brand, d.model, d.stage, d.tech || '', (d.faults || []).join('; '), (d.solutions || []).join('; '), d.statusDate ? formatDate(d.statusDate) : ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))).join('\n');
             const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rcms_report.csv'; a.click();
+        }
+
+        // ---------- DISPATCHED ----------
+        function dispatchRows() {
+            const q = state.sectionSearch.dispatch || '';
+            return state.devices.filter(d => d.stage === 'Completed' && matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'dispatch'))
+                .sort((a, b) => (b.statusDate || '').localeCompare(a.statusDate || ''));
+        }
+        function renderDispatch() {
+            const rows = paged('dispatch', dispatchRows());
+            const total = state.devices.filter(d => d.stage === 'Completed').length;
+            document.getElementById('main-content').innerHTML = `
+                ${renderSearchBar('dispatch', 'Search dispatched serials...', totals.dispatch, total)}
+                ${pager('dispatch')}
+                <div class="flex justify-end mb-3"><button type="button" onclick="exportDispatched()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Export CSV</button></div>
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-xs text-left">
+                    <thead class="bg-slate-50 text-slate-500 uppercase font-bold"><tr><th class="px-4 py-3">Serial</th><th class="px-4 py-3">Device</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Dispatched</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">${rows.map(d => `<tr><td class="px-4 py-2.5 font-mono font-bold">${d.serial}</td><td class="px-4 py-2.5">${d.category} · ${d.model}</td><td class="px-4 py-2.5">${d.scrapReason ? 'Scrap / BER' : 'Repaired / OK'}</td><td class="px-4 py-2.5">${formatDate(d.statusDate)}</td></tr>`).join('') || `<tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">No dispatched devices.</td></tr>`}</tbody>
+                </table></div>`;
+        }
+        function exportDispatched() {
+            const lines = [['Serial', 'Category', 'Model', 'Type', 'Dispatched']].concat(dispatchRows().map(d => [d.serial, d.category, d.model, d.scrapReason ? 'Scrap / BER' : 'Repaired / OK', formatDate(d.statusDate)]));
+            const csv = lines.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rcms_dispatched.csv'; a.click();
+        }
+
+        // ---------- SCRAP DISPATCH ----------
+        const canDispatchScrap = () => ['Admin', 'Supervisor', 'Packing Team'].includes(state.currentRole);
+        function dispatchScrap(test) {
+            if (!canDispatchScrap()) return;
+            const list = state.devices.filter(d => d.stage === 'Scrap' && test(d));
+            if (!list.length) { showToast('No matching scrap devices.', 'warning'); return; }
+            if (!confirm(`Dispatch ${list.length} scrap device(s)?`)) return;
+            list.forEach(d => { d.stage = 'Completed'; d.scrapReason = d.scrapReason || 'Unspecified'; logTask(d, 'Packing', 'Dispatched'); });
+            saveState(); renderCurrentView(); showToast(`Dispatched ${list.length} scrap device(s).`, 'success');
+        }
+        function dispatchScrapPasted() {
+            const wanted = new Set(document.getElementById('scrap-serials').value.split(/[\n,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean));
+            dispatchScrap(d => wanted.has((d.serial || '').toUpperCase()));
+        }
+
+        // ---------- ROLE CHECKS ----------
+        function canAssign() { return ['Admin', 'Supervisor'].includes(state.currentRole); }
+        function denyAssign() { showToast('Only Admin or Supervisor can assign tasks.', 'error'); renderCurrentView(); }
+
+        // ---------- FAULT / SOLUTION LISTS ----------
+        function renderLists() {
+            const card = (kind, title, values) => `<form onsubmit="addListItem(event, '${kind}')" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <h3 class="font-bold text-sm">${title}</h3>
+                <div class="flex gap-2"><input name="item" required maxlength="60" placeholder="New item..." class="flex-1 px-3 py-2 rounded-xl border text-xs"><button class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Add</button></div>
+                <div class="flex flex-wrap gap-1.5">${values.map(v => `<span class="px-2 py-1 rounded-lg bg-slate-100 text-xs font-semibold">${esc(v)}</span>`).join('')}</div>
+            </form>`;
+            document.getElementById('main-content').innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${card('fault', 'Faults', state.faults)}${card('solution', 'Solutions', state.solutions)}</div>`;
+        }
+        async function addListItem(e, kind) {
+            e.preventDefault();
+            if (!canAssign()) return;
+            // quotes and angle brackets would break the buttons that use these names
+            const name = e.target.item.value.replace(/["'<>`\\]/g, '').trim();
+            const list = kind === 'fault' ? state.faults : state.solutions;
+            if (!name) return;
+            if (list.some(v => v.toLowerCase() === name.toLowerCase())) { showToast('Already in the list.', 'warning'); return; }
+            const { error } = await sb.from('rcms_lists').insert({ kind, name });
+            if (error) { showToast(error.message, 'error'); return; }
+            list.push(name); saveState(); renderLists(); showToast(`Added "${name}".`, 'success');
         }
 
         // ---------- AUTO-ID RULES ----------
@@ -1852,12 +2219,20 @@
                 </form>
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-xs text-left">
                     <thead class="bg-slate-50 text-slate-500 uppercase font-bold"><tr><th class="px-4 py-3">Priority</th><th class="px-4 py-3">Name</th><th class="px-4 py-3">Match</th><th class="px-4 py-3">Auto-Fills</th><th class="px-4 py-3">Action</th></tr></thead>
-                    <tbody class="divide-y divide-slate-100">${sorted.map(r => `<tr><td class="px-4 py-3">${r.priority}</td><td class="px-4 py-3 font-bold">${r.name}</td><td class="px-4 py-3 font-mono">${r.type}: ${r.pattern}</td><td class="px-4 py-3">${r.category} · ${r.brand || 'General'} · ${r.model}</td><td class="px-4 py-3"><button onclick="state.autoIdRules=state.autoIdRules.filter(x=>x.id!=='${r.id}'); saveState(); renderAutoIdRules();" class="text-rose-600 font-bold"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('') || `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No rules yet.</td></tr>`}</tbody>
+                    <tbody class="divide-y divide-slate-100">${sorted.map(r => `<tr><td class="px-4 py-3">${r.priority}</td><td class="px-4 py-3 font-bold">${r.name}</td><td class="px-4 py-3 font-mono">${r.type}: ${r.pattern}</td><td class="px-4 py-3">${r.category} · ${r.brand || 'General'} · ${r.model}</td><td class="px-4 py-3"><button onclick="deleteRule('${r.id}')" class="text-rose-600 font-bold"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('') || `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No rules yet.</td></tr>`}</tbody>
                 </table></div>`;
         }
-        function addAutoIdRule(e) {
+        async function deleteRule(id) {
+            const { error } = await sb.from('rcms_auto_rules').delete().eq('id', id);
+            if (error) { showToast(error.message, 'error'); return; }
+            state.autoIdRules = state.autoIdRules.filter(x => x.id !== id);
+            saveState(); renderAutoIdRules();
+        }
+        async function addAutoIdRule(e) {
             e.preventDefault();
             state.autoIdRules.push({ id: 'r' + Date.now(), name: document.getElementById('rule-name').value.trim(), type: document.getElementById('rule-type').value, pattern: document.getElementById('rule-pattern').value.trim(), category: document.getElementById('rule-category').value.trim(), brand: document.getElementById('rule-brand').value.trim(), model: document.getElementById('rule-model').value.trim(), priority: parseInt(document.getElementById('rule-priority').value, 10) || 10, enabled: true });
+            const { error } = await sb.from('rcms_auto_rules').upsert(state.autoIdRules[state.autoIdRules.length - 1]);
+            if (error) showToast('Rule not saved: ' + error.message, 'error');
             saveState(); renderAutoIdRules();
         }
 
