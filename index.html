@@ -268,26 +268,35 @@
             : null;
         let sbReady = false;
 
-       async function fetchAllRows(table) {
-    const size = 1000;
-    const page = (from, opts) => sb.from(table).select('*', opts)
-        .order('id').range(from, from + size - 1);
+        async function fetchAllRows(table) {
+            const size = 1000;
+            const page = (from, opts) => sb.from(table).select('*', opts).order('id').range(from, from + size - 1);
+            const first = await page(0, { count: 'exact' });
+            if (first.error) throw first.error;
+            const pages = Math.ceil(first.count / size);
+            const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page((i + 1) * size)));
+            let all = first.data;
+            for (const r of rest) { if (r.error) throw r.error; all = all.concat(r.data); }
+            return all;
+        }
 
-    const first = await page(0, { count: 'exact' });
-    if (first.error) throw first.error;
-
-    const pages = Math.ceil(first.count / size);
-    const rest = await Promise.all(
-        Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page((i + 1) * size))
-    );
-
-    let all = first.data;
-    for (const r of rest) {
-        if (r.error) throw r.error;
-        all = all.concat(r.data);
-    }
-    return all;
-}
+        const lastSaved = new Map();
+        const savedLogs = new Set();
+        let lastUsers = '';
+        let syncTimer;
+        const toDeviceRow = d => ({
+                        id: d.id, serial: d.serial, serial_damaged: !!d.serialDamaged, no_serial_scrap: !!d.noSerialScrap,
+                        category: d.category, brand: d.brand || 'General', model: d.model,
+                        customer: d.customer || 'Walk-in / Internal', priority: d.priority || 'Normal',
+                        issue: d.issue || '', reported_fault: d.reportedFault || '', stage: d.stage,
+                        filter_result: d.filterResult || null, qc_source: d.qcSource || null, tech: d.tech || null,
+                        qc_person: d.qcPerson || null, cleaning_person: d.cleaningPerson || null, packing_accepted: !!d.packingAccepted,
+                        faults: d.faults || [], solutions: d.solutions || [], rework_count: d.reworkCount || 0,
+                        qc_notes: d.qcNotes || '', scrap_reason: d.scrapReason || '', scrap_notes: d.scrapNotes || '',
+                        intake_date: d.intakeDate || null
+        });
+        const usersPayload = () => state.users.map(({ password, ...u }) => u);
+        const scheduleSync = () => { clearTimeout(syncTimer); syncTimer = setTimeout(syncFromSupabase, 3000); };
 
         async function syncFromSupabase() {
             if (!sb) return;
@@ -324,6 +333,11 @@
                     }));
                 }
 
+                lastSaved.clear();
+                if (devData.length > 0) state.devices.forEach(d => lastSaved.set(d.id, JSON.stringify(toDeviceRow(d))));
+                savedLogs.clear();
+                (logRes.data || []).forEach(l => savedLogs.add(l.id));
+                lastUsers = JSON.stringify(usersPayload());
                 sbReady = true;
                 if (state.currentRole) renderCurrentView();
                 subscribeSupabaseRealtime();
@@ -335,32 +349,32 @@
         async function pushStateToSupabase() {
             if (!sb || !sbReady) return;
             try {
-                if (state.devices.length) {
-                    const devRows = state.devices.map(d => ({
-                        id: d.id, serial: d.serial, serial_damaged: !!d.serialDamaged, no_serial_scrap: !!d.noSerialScrap,
-                        category: d.category, brand: d.brand || 'General', model: d.model,
-                        customer: d.customer || 'Walk-in / Internal', priority: d.priority || 'Normal',
-                        issue: d.issue || '', reported_fault: d.reportedFault || '', stage: d.stage,
-                        filter_result: d.filterResult || null, qc_source: d.qcSource || null, tech: d.tech || null,
-                        qc_person: d.qcPerson || null, cleaning_person: d.cleaningPerson || null, packing_accepted: !!d.packingAccepted,
-                        faults: d.faults || [], solutions: d.solutions || [], rework_count: d.reworkCount || 0,
-                        qc_notes: d.qcNotes || '', scrap_reason: d.scrapReason || '', scrap_notes: d.scrapNotes || '',
-                        intake_date: d.intakeDate || new Date().toISOString().slice(0, 10), updated_at: new Date().toISOString()
-                    }));
-                    const { error: devErr } = await sb.from('rcms_devices').upsert(devRows, { onConflict: 'id' });
-                    if (devErr) showToast('Device save failed: ' + devErr.message, 'error');
+                const changed = state.devices.map(toDeviceRow)
+                    .filter(r => lastSaved.get(r.id) !== JSON.stringify(r));
+                for (let i = 0; i < changed.length; i += 500) {
+                    const chunk = changed.slice(i, i + 500);
+                    const now = new Date().toISOString();
+                    const { error } = await sb.from('rcms_devices').upsert(
+                        chunk.map(r => ({ ...r, intake_date: r.intake_date || now.slice(0, 10), updated_at: now })),
+                        { onConflict: 'id' });
+                    if (error) { showToast('Device save failed: ' + error.message, 'error'); break; }
+                    chunk.forEach(r => lastSaved.set(r.id, JSON.stringify(r)));
                 }
-                if (state.currentRole === 'Admin' && state.users.length) {
-                    const users = state.users.map(({ password, ...u }) => u);
-                    const { error: userErr } = await sb.from('rcms_users').upsert(users, { onConflict: 'id' });
-                    if (userErr) showToast('User save failed: ' + userErr.message, 'error');
+                const users = usersPayload();
+                if (state.currentRole === 'Admin' && users.length && JSON.stringify(users) !== lastUsers) {
+                    const { error } = await sb.from('rcms_users').upsert(users, { onConflict: 'id' });
+                    if (error) showToast('User save failed: ' + error.message, 'error');
+                    else lastUsers = JSON.stringify(users);
                 }
-                if (state.taskLogs.length) {
-                    const latestLogs = state.taskLogs.slice(0, 20).map(l => ({
+                const logs = state.taskLogs.filter(l => !savedLogs.has(l.id));
+                for (let i = 0; i < logs.length; i += 500) {
+                    const chunk = logs.slice(i, i + 500);
+                    const { error } = await sb.from('rcms_task_logs').upsert(chunk.map(l => ({
                         id: l.id, device_id: l.deviceId, serial: l.serial,
                         section: l.section, action: l.action, person: l.person, timestamp: l.timestamp
-                    }));
-                    await sb.from('rcms_task_logs').upsert(latestLogs, { onConflict: 'id' });
+                    })), { onConflict: 'id' });
+                    if (error) { showToast('Log save failed: ' + error.message, 'error'); break; }
+                    chunk.forEach(l => savedLogs.add(l.id));
                 }
             } catch (err) {
                 console.warn('Supabase push failed:', err);
@@ -378,9 +392,9 @@
             window._sbSubscribed = true;
             try {
                 sb.channel('rcms-live')
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, () => syncFromSupabase())
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_task_logs' }, () => syncFromSupabase())
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_users' }, () => syncFromSupabase())
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_devices' }, scheduleSync)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_task_logs' }, scheduleSync)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'rcms_users' }, scheduleSync)
                     .subscribe();
             } catch (err) {
                 console.warn('Realtime WebSocket skipped:', err);
@@ -534,7 +548,7 @@
 
         function saveState() {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                devices: state.devices, users: state.users, faults: state.faults,
+                devices: [], users: state.users, faults: state.faults,
                 solutions: state.solutions, autoIdRules: state.autoIdRules, taskLogs: state.taskLogs
             }));
             pushStateToSupabase();
@@ -628,6 +642,7 @@
                     showAuthFeedback(pErr ? pErr.message : 'Account is not active.');
                     return;
                 }
+                btn.textContent = 'Loading data...';
                 await syncFromSupabase();
                 enterApp(user.role, user.name);
             } catch (err) {
@@ -635,6 +650,7 @@
                 showAuthFeedback('Unable to contact the database.');
             } finally {
                 btn.disabled = false;
+                btn.textContent = 'Sign In to RCMS';
             }
         }
 
@@ -796,12 +812,32 @@
             renderCurrentView();
         }
 
+        const PAGE_SIZE = 50, pageNo = {}, totals = {};
+        function paged(section, rows) {
+            totals[section] = rows.length;
+            const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
+            pageNo[section] = Math.min(pageNo[section] || 0, last);
+            const start = pageNo[section] * PAGE_SIZE;
+            return rows.slice(start, start + PAGE_SIZE);
+        }
+        function pager(section) {
+            const pages = Math.ceil(totals[section] / PAGE_SIZE);
+            if (pages <= 1) return '';
+            const btn = (step, label, off) => `<button type="button" ${off ? 'disabled' : ''} onclick="goPage('${section}', ${step})" class="px-3 py-1.5 rounded-lg border bg-white text-xs font-bold disabled:opacity-40">${label}</button>`;
+            return `<div class="flex items-center justify-center gap-3 mb-3">${btn(-1, 'Previous', pageNo[section] === 0)}<span class="text-xs font-bold">Page ${pageNo[section] + 1} of ${pages} (${totals[section]} devices)</span>${btn(1, 'Next', pageNo[section] >= pages - 1)}</div>`;
+        }
+        function goPage(section, step) {
+            pageNo[section] += step; state.selectedIds = []; renderCurrentView();
+        }
+
         function setSectionSearch(section, val) {
+            pageNo[section] = 0;
             state.sectionSearch[section] = val; renderCurrentView();
             const inp = document.getElementById(`search-${section}`);
             if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
         }
         function clearSectionSearch(section) {
+            pageNo[section] = 0;
             state.sectionSearch[section] = '';
             if (state.sectionFilters[section]) {
                 state.sectionFilters[section].stage = ''; state.sectionFilters[section].status = '';
@@ -810,6 +846,7 @@
             renderCurrentView();
         }
         function setSectionFilter(section, key, val) {
+            pageNo[section] = 0;
             if (!state.sectionFilters[section]) state.sectionFilters[section] = { stage: '', status: '', dateFrom: '', dateTo: '' };
             state.sectionFilters[section][key] = val; renderCurrentView();
         }
@@ -1256,7 +1293,7 @@
             let allList = state.devices.filter(d => d.stage === 'Repair');
             if (isTechOnly) allList = allList.filter(d => d.tech === state.currentTech);
             const q = state.sectionSearch.repair || '';
-            const list = allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'repair'));
+            const list = paged('repair', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'repair')));
 
             document.getElementById('main-content').innerHTML = `
                 <div class="bg-white rounded-2xl border border-amber-200 p-4 mb-4 shadow-sm space-y-3">
@@ -1274,6 +1311,7 @@
                     </div>
                 </div>
                 ${renderSearchBar('repair', 'Filter Repair queue...', list.length, allList.length)}
+                ${pager('repair')}
                 ${renderBulkBar('repair', list.map(d => d.id), `
                     ${(isAdmin || isSupervisor) ? `<select onchange="if(this.value){ bulkAssignTech(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] font-bold"><option value="">Assign Tech...</option>${techs.map(t => `<option value="${t}">${t}</option>`).join('')}</select>` : ''}
                     <button type="button" onclick="bulkCompleteRepair()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Send to QC</button>
@@ -1419,7 +1457,7 @@
         function renderQC() {
             const allList = state.devices.filter(d => d.stage === 'QC');
             const q = state.sectionSearch.qc || '';
-            const list = allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'qc'));
+            const list = paged('qc', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'qc')));
             const qcTeam = getQCTeam();
 
             document.getElementById('main-content').innerHTML = `
@@ -1438,6 +1476,7 @@
                     </div>
                 </div>
                 ${renderSearchBar('qc', 'Filter QC Inspection queue...', list.length, allList.length)}
+                ${pager('qc')}
                 ${renderBulkBar('qc', list.map(d => d.id), `
                     <select onchange="if(this.value){ bulkAssignQCPerson(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-purple-200 bg-white text-[11px] font-bold"><option value="">Assign QC Person...</option>${qcTeam.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
                     <button type="button" onclick="bulkQC('Pass')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Bulk Pass</button>
@@ -1522,7 +1561,7 @@
         function renderCleaning() {
             const allList = state.devices.filter(d => d.stage === 'Cleaning');
             const q = state.sectionSearch.cleaning || '';
-            const list = allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'cleaning'));
+            const list = paged('cleaning', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'cleaning')));
             const cleaners = getCleaningTeam();
 
             document.getElementById('main-content').innerHTML = `
@@ -1541,6 +1580,7 @@
                     </div>
                 </div>
                 ${renderSearchBar('cleaning', 'Filter Cleaning queue...', list.length, allList.length)}
+                ${pager('cleaning')}
                 ${renderBulkBar('cleaning', list.map(d => d.id), `
                     <select onchange="if(this.value){ bulkAssignCleaningPerson(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-cyan-200 bg-white text-[11px] font-bold"><option value="">Assign Cleaner...</option>${cleaners.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
                     <button type="button" onclick="bulkMarkCleaned()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Bulk Complete → Packing</button>
@@ -1630,9 +1670,10 @@
         function renderPacking() {
             const allList = state.devices.filter(d => d.stage === 'Packing');
             const q = state.sectionSearch.packing || '';
-            const list = allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'packing'));
+            const list = paged('packing', allList.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'packing')));
             document.getElementById('main-content').innerHTML = `
                 ${renderSearchBar('packing', 'Filter Packing & Dispatch queue...', list.length, allList.length)}
+                ${pager('packing')}
                 ${renderBulkBar('packing', list.map(d => d.id), `
                     <button type="button" onclick="bulkAcceptPacking()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Bulk Accept Packing</button>
                     <button type="button" onclick="bulkDispatch()" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold">Bulk Dispatch</button>
@@ -1747,10 +1788,11 @@
             const isTechOnly = state.currentRole === 'Technician';
             const allScrapped = state.devices.filter(d => d.stage === 'Scrap' && (!isTechOnly || d.tech === state.currentTech));
             const q = state.sectionSearch.scrap || '';
-            const filtered = allScrapped.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'scrap'));
+            const filtered = paged('scrap', allScrapped.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'scrap')));
             const canRecover = ['Admin', 'Supervisor'].includes(state.currentRole);
             document.getElementById('main-content').innerHTML = `
                 ${renderSearchBar('scrap', 'Filter Scrap / BER queue...', filtered.length, allScrapped.length)}
+                ${pager('scrap')}
                 ${filtered.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">${filtered.map(d => `<div class="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm space-y-3">
                     <div class="flex justify-between"><div><span class="font-mono font-bold text-sm">${d.serial}</span><div class="text-xs text-slate-500">${d.id} · ${d.category}</div></div><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Scrap / BER</span></div>
                     <div class="text-xs bg-rose-50 p-3 rounded-xl"><strong>Reason:</strong> ${d.scrapReason || 'Unspecified'}</div>
@@ -1764,9 +1806,10 @@
             const isTechOnly = state.currentRole === 'Technician';
             const scoped = isTechOnly ? state.devices.filter(d => d.tech === state.currentTech) : state.devices;
             const q = state.sectionSearch.reports || '';
-            const list = scoped.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'reports'));
+            const list = paged('reports', scoped.filter(d => matchesDeviceQuery(d, q) && matchesSectionFilter(d, 'reports')));
             document.getElementById('main-content').innerHTML = `
                 ${renderSearchBar('reports', 'Filter ledger...', list.length, scoped.length)}
+                ${pager('reports')}
                 ${renderBulkBar('reports', list.map(d => d.id), `
                     <button type="button" onclick="exportSelectedCSV()" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Export Selected CSV</button>
                     ${isAdmin ? `<button type="button" onclick="bulkDeleteSelected()" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">Delete</button>` : ''}
