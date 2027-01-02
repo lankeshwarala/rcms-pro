@@ -268,22 +268,26 @@
             : null;
         let sbReady = false;
 
-        async function fetchAllRows(table, orderCol = null) {
-            const pageSize = 1000;
-            let all = [];
-            let from = 0;
-            while (true) {
-                let query = sb.from(table).select('*').range(from, from + pageSize - 1);
-                if (orderCol) query = query.order(orderCol, { ascending: false });
-                const { data, error } = await query;
-                if (error) throw error;
-                if (!data || data.length === 0) break;
-                all = all.concat(data);
-                if (data.length < pageSize) break;
-                from += pageSize;
-            }
-            return all;
-        }
+       async function fetchAllRows(table) {
+    const size = 1000;
+    const page = (from, opts) => sb.from(table).select('*', opts)
+        .order('id').range(from, from + size - 1);
+
+    const first = await page(0, { count: 'exact' });
+    if (first.error) throw first.error;
+
+    const pages = Math.ceil(first.count / size);
+    const rest = await Promise.all(
+        Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page((i + 1) * size))
+    );
+
+    let all = first.data;
+    for (const r of rest) {
+        if (r.error) throw r.error;
+        all = all.concat(r.data);
+    }
+    return all;
+}
 
         async function syncFromSupabase() {
             if (!sb) return;
