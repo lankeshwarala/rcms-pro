@@ -345,13 +345,10 @@
                 else if (rules.length) state.autoIdRules = rules;
                 else if (state.autoIdRules.length) await sb.from('rcms_auto_rules').upsert(state.autoIdRules);
 
-                const { data: items, error: listErr } = await sb.from('rcms_lists').select('*');
-                if (listErr) showToast('Fault/solution list: ' + listErr.message, 'error');
-                else {
-                    state.customItems = items;
-                    state.faults = [...new Set([...DEFAULT_FAULTS, ...items.filter(i => i.kind === 'fault').map(i => i.name)])];
-                    state.solutions = [...new Set([...DEFAULT_SOLUTIONS, ...items.filter(i => i.kind === 'solution').map(i => i.name)])];
-                }
+                let { data: faultRows, error: faultErr } = await sb.from('rcms_fault_map').select('*').order('sort').order('fault');
+                if (faultErr) showToast('Fault list: ' + faultErr.message, 'error');
+                else if (faultRows.length) applyFaultRows(faultRows);
+                else await sb.from('rcms_fault_map').upsert(Object.entries(FAULT_MAP).map(([fault, x], i) => ({ fault, lte: x.lte, dtv: x.dtv, sort: i + 1 })));
 
                 sbReady = true;
                 if (state.currentRole) renderCurrentView();
@@ -429,7 +426,7 @@
             return state.users.filter(u => u.role === 'Cleaning Team' && u.status === 'Active').map(u => u.name);
         }
 
-        const FAULT_MAP = {
+        let FAULT_MAP = {
  "Not Booting": {
   "lte": [
    "IC Replaced"
@@ -602,8 +599,7 @@
             const mapped = faults.map(f => FAULT_MAP[f]?.[type] || []);
             // a fault with no listed solution offers the full list, so the device can still move on
             if (mapped.some(list => !list.length)) return state.solutions;
-            const custom = state.solutions.filter(x => !DEFAULT_SOLUTIONS.includes(x));
-            return [...new Set([...mapped.flat(), ...custom])];
+            return [...new Set(mapped.flat())];
         }
         const SCRAP_REASONS = [
             'Mainboard Burned / Shorted', 'Water / Liquid Corrosion', 'Repair Cost Exceeds Value (BER)',
@@ -1144,11 +1140,12 @@
             const scrapRate = d.length ? ((scrapCount / d.length) * 100).toFixed(1) : '0.0';
 
             const tabsHtml = `<div class="flex flex-wrap items-center gap-2 mb-5">
-                ${[{ id: 'main', label: 'Main Dashboard', icon: 'fa-chart-pie' }, { id: 'hourly', label: 'Hourly Progress', icon: 'fa-clock' }, { id: 'weekly', label: 'Weekly Progress', icon: 'fa-calendar-week' }, { id: 'person', label: isAdmin ? 'Section by Person (Payments)' : 'My Task Count (Payments)', icon: 'fa-users' }]
+                ${[{ id: 'main', label: 'Main Dashboard', icon: 'fa-chart-pie' }, { id: 'report', label: 'Repaired & Scrap by Person', icon: 'fa-user-check' }, { id: 'hourly', label: 'Hourly Progress', icon: 'fa-clock' }, { id: 'weekly', label: 'Weekly Progress', icon: 'fa-calendar-week' }, { id: 'person', label: isAdmin ? 'Section by Person (Payments)' : 'My Task Count (Payments)', icon: 'fa-users' }]
                 .map(t => `<button type="button" onclick="setDashboardTab('${t.id}')" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition ${tab === t.id ? 'bg-indigo-600 text-white border-indigo-600 shadow' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}"><i class="fa-solid ${t.icon}"></i> ${t.label}</button>`).join('')}
             </div>`;
             Object.values(chartInstances).forEach(c => c.destroy());
 
+            if (tab === 'report') { renderPersonReport(tabsHtml); return; }
             if (tab === 'hourly') {
                 const todayStr = new Date().toISOString().slice(0, 10);
                 const todayLogs = scopedLogs.filter(l => (l.timestamp || '').slice(0, 10) === todayStr);
@@ -1207,6 +1204,7 @@
                     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"><h3 class="font-bold text-sm text-slate-800 mb-3">Pipeline Distribution</h3><div class="h-60"><canvas id="chart-pipeline"></canvas></div></div>
                     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"><h3 class="font-bold text-sm text-slate-800 mb-3">Top Faults</h3><div class="h-60"><canvas id="chart-faults"></canvas></div></div>
                 </div>
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm mb-5"><h3 class="font-bold text-sm text-slate-800 mb-3">Category-wise Devices</h3><div class="h-72"><canvas id="chart-category"></canvas></div></div>
                 ${renderSearchBar('dashboard', 'Quick Serial / IMEI lookup...', filtered.length, d.length)}
                 ${renderBulkBar('dashboard', shownRows.map(x => x.id), `
                     ${['Admin', 'Supervisor'].includes(state.currentRole) ? `<select onchange="if(this.value){ bulkMoveStage(this.value); this.value=''; }" class="px-2 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] font-bold"><option value="">Move to Stage...</option><option value="Repair">Repair</option><option value="QC">QC</option><option value="Cleaning">Cleaning</option><option value="Packing">Packing</option><option value="Scrap">Scrap / BER</option></select>` : ''}
@@ -1228,6 +1226,14 @@
                         </tr>`).join('') || `<tr><td colspan="${isAdmin ? 7 : 6}" class="px-4 py-6 text-center text-slate-400">No devices yet.</td></tr>`}</tbody>
                     </table></div>
                 </div>`;
+            const cats = [...new Set(d.map(x => x.category || 'Unspecified'))].sort();
+            const byCat = test => cats.map(c => d.filter(x => (x.category || 'Unspecified') === c && test(x)).length);
+            const isScrap = x => x.stage === 'Scrap' || (x.stage === 'Completed' && !!x.scrapReason);
+            chartInstances.category = new Chart(document.getElementById('chart-category'), { type: 'bar', data: { labels: cats, datasets: [
+                { label: 'Completed OK', data: byCat(x => x.stage === 'Completed' && !x.scrapReason), backgroundColor: '#10b981' },
+                { label: 'Scrap / BER', data: byCat(isScrap), backgroundColor: '#e11d48' },
+                { label: 'In progress', data: byCat(x => x.stage !== 'Completed' && x.stage !== 'Scrap'), backgroundColor: '#6366f1' }
+            ] }, options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } } });
             const stages = ['Repair', 'QC', 'Cleaning', 'Packing', 'Scrap', 'Completed'];
             chartInstances.pipeline = new Chart(document.getElementById('chart-pipeline'), { type: 'bar', data: { labels: stages, datasets: [{ label: 'Devices', data: stages.map(s => count(s)), backgroundColor: ['#f59e0b', '#a855f7', '#06b6d4', '#3b82f6', '#e11d48', '#10b981'], borderRadius: 8 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } } });
             const faultCounts = {}; d.forEach(dev => (dev.faults || []).forEach(f => { faultCounts[f] = (faultCounts[f] || 0) + 1; }));
@@ -2186,25 +2192,91 @@
         function denyAssign() { showToast('Only Admin or Supervisor can assign tasks.', 'error'); renderCurrentView(); }
 
         // ---------- FAULT / SOLUTION LISTS ----------
-        function renderLists() {
-            const card = (kind, title, values) => `<form onsubmit="addListItem(event, '${kind}')" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-                <h3 class="font-bold text-sm">${title}</h3>
-                <div class="flex gap-2"><input name="item" required maxlength="60" placeholder="New item..." class="flex-1 px-3 py-2 rounded-xl border text-xs"><button class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Add</button></div>
-                <div class="flex flex-wrap gap-1.5">${values.map(v => `<span class="px-2 py-1 rounded-lg bg-slate-100 text-xs font-semibold">${esc(v)}</span>`).join('')}</div>
-            </form>`;
-            document.getElementById('main-content').innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${card('fault', 'Faults', state.faults)}${card('solution', 'Solutions', state.solutions)}</div>`;
+        function applyFaultRows(rows) {
+            FAULT_MAP = Object.fromEntries(rows.map(r => [r.fault, { lte: r.lte || [], dtv: r.dtv || [] }]));
+            state.faults = Object.keys(FAULT_MAP);
+            state.solutions = [...new Set(rows.flatMap(r => [...(r.lte || []), ...(r.dtv || [])]))];
         }
-        async function addListItem(e, kind) {
-            e.preventDefault();
-            if (!canAssign()) return;
-            // quotes and angle brackets would break the buttons that use these names
-            const name = e.target.item.value.replace(/["'<>`\\]/g, '').trim();
-            const list = kind === 'fault' ? state.faults : state.solutions;
-            if (!name) return;
-            if (list.some(v => v.toLowerCase() === name.toLowerCase())) { showToast('Already in the list.', 'warning'); return; }
-            const { error } = await sb.from('rcms_lists').insert({ kind, name });
+        // quotes and angle brackets would break the buttons that use these names
+        const cleanName = v => v.replace(/["'<>`\\]/g, '').trim();
+        const splitList = v => [...new Set(v.split(',').map(cleanName).filter(Boolean))];
+        function renderLists() {
+            const isAdmin = state.currentRole === 'Admin';
+            const row = (name, x, isNew) => `<form onsubmit="saveFault(event)" data-old="${isNew ? '' : esc(name)}" class="bg-white rounded-xl border ${isNew ? 'border-indigo-300' : 'border-slate-200'} p-3 grid grid-cols-1 lg:grid-cols-[1fr_2fr_2fr_auto] gap-2 items-end">
+                ${[['fault', 'Fault', name], ['lte', '4G LTE solutions (comma-separated)', x.lte.join(', ')], ['dtv', 'DTV solutions (comma-separated)', x.dtv.join(', ')]].map(([n, label, v]) => `<label class="text-[10px] font-bold uppercase text-slate-500">${label}<input name="${n}" value="${esc(v)}" ${n === 'fault' ? 'required' : ''} ${isAdmin || isNew ? '' : 'readonly'} class="w-full mt-1 px-2.5 py-1.5 rounded-lg border text-xs font-normal normal-case text-slate-800"></label>`).join('')}
+                <div class="flex gap-1.5">${isNew ? '<button class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold">Add</button>' : isAdmin ? '<button class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Save</button><button type="button" onclick="deleteFault(this.form.dataset.old)" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Delete</button>' : ''}</div>
+            </form>`;
+            document.getElementById('main-content').innerHTML = `<div class="space-y-2">${row('', { lte: [], dtv: [] }, true)}${Object.entries(FAULT_MAP).map(([n, x]) => row(n, x, false)).join('')}</div>`;
+        }
+        async function reloadFaults() {
+            const { data, error } = await sb.from('rcms_fault_map').select('*').order('sort').order('fault');
             if (error) { showToast(error.message, 'error'); return; }
-            list.push(name); saveState(); renderLists(); showToast(`Added "${name}".`, 'success');
+            applyFaultRows(data); saveState(); renderLists();
+        }
+        async function saveFault(e) {
+            e.preventDefault();
+            const form = e.target, old = form.dataset.old;
+            if (!canAssign() || (old && state.currentRole !== 'Admin')) return;
+            const row = { fault: cleanName(form.elements.fault.value), lte: splitList(form.elements.lte.value), dtv: splitList(form.elements.dtv.value) };
+            if (!row.fault) return;
+            const { error } = old
+                ? await sb.from('rcms_fault_map').update(row).eq('fault', old)
+                : await sb.from('rcms_fault_map').insert({ ...row, sort: state.faults.length + 1 });
+            if (error) { showToast(error.message, 'error'); return; }
+            showToast('Saved.', 'success'); reloadFaults();
+        }
+        async function deleteFault(name) {
+            if (state.currentRole !== 'Admin' || !confirm(`Delete fault "${name}"?`)) return;
+            const { error } = await sb.from('rcms_fault_map').delete().eq('fault', name);
+            if (error) { showToast(error.message, 'error'); return; }
+            reloadFaults();
+        }
+
+        // ---------- PERSON REPORT (reads the database, not the 500 latest logs) ----------
+        const localDay = () => new Date().toLocaleDateString('en-CA');
+        const report = { mode: 'hourly', day: localDay(), month: localDay().slice(0, 7) };
+        function setReport(key, value) { if (value) report[key] = value; renderDashboard(); }
+        async function renderPersonReport(tabsHtml) {
+            const hourly = report.mode === 'hourly';
+            const [y, m, d] = (hourly ? report.day : report.month + '-01').split('-').map(Number);
+            const from = new Date(y, m - 1, d), to = hourly ? new Date(y, m - 1, d + 1) : new Date(y, m, 1);
+            const main = document.getElementById('main-content');
+            main.innerHTML = `${tabsHtml}<p class="text-xs">Loading report...</p>`;
+            let logs = [];
+            for (let i = 0; ; i += 1000) {
+                let query = sb.from('rcms_task_logs').select('*').in('action', ['Repaired', 'Scrap'])
+                    .gte('timestamp', from.toISOString()).lt('timestamp', to.toISOString()).order('id').range(i, i + 999);
+                if (!canAssign()) query = query.eq('person', state.currentUser);
+                const { data, error } = await query;
+                if (error) { showToast(error.message, 'error'); return; }
+                logs = logs.concat(data);
+                if (data.length < 1000) break;
+            }
+            if (state.currentView !== 'dashboard' || state.dashboardTab !== 'report') return;
+            const seen = new Set(), people = {};
+            logs.forEach(l => {
+                const key = `${l.person}|${l.action}|${l.device_id}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                const p = people[l.person] = people[l.person] || { Repaired: 0, Scrap: 0, hours: {} };
+                const h = new Date(l.timestamp).getHours();
+                p.hours[h] = p.hours[h] || { Repaired: 0, Scrap: 0 };
+                p[l.action]++; p.hours[h][l.action]++;
+            });
+            const names = Object.keys(people).sort();
+            const hours = [...new Set(names.flatMap(n => Object.keys(people[n].hours).map(Number)))].sort((a, b) => a - b);
+            const th = t => `<th class="px-3 py-2 text-center">${t}</th>`;
+            const td = t => `<td class="px-3 py-2 text-center">${t}</td>`;
+            main.innerHTML = `${tabsHtml}
+                <div class="flex flex-wrap gap-2 mb-3 text-xs font-bold">
+                    <select onchange="setReport('mode', this.value)" class="px-3 py-2 rounded-xl border bg-white"><option value="hourly" ${hourly ? 'selected' : ''}>Hourly</option><option value="monthly" ${hourly ? '' : 'selected'}>Monthly</option></select>
+                    <input type="${hourly ? 'date' : 'month'}" value="${hourly ? report.day : report.month}" onchange="setReport('${hourly ? 'day' : 'month'}', this.value)" class="px-3 py-2 rounded-xl border">
+                </div>
+                ${hourly ? '<p class="text-[11px] text-slate-500 mb-2">Each hour shows Repaired / Scrap.</p>' : ''}
+                <div class="bg-white rounded-2xl border shadow-sm overflow-x-auto"><table class="w-full text-xs">
+                    <thead class="bg-slate-50 uppercase text-slate-500"><tr><th class="px-3 py-2 text-left">Person</th>${hourly ? hours.map(h => th(String(h).padStart(2, '0') + ':00')).join('') : ''}${th('Repaired')}${th('Scrap')}${th('Completed')}</tr></thead>
+                    <tbody class="divide-y">${names.map(n => { const p = people[n]; return `<tr><td class="px-3 py-2 font-bold">${esc(n)}</td>${hourly ? hours.map(h => td(p.hours[h] ? `${p.hours[h].Repaired} / ${p.hours[h].Scrap}` : '—')).join('') : ''}${td(p.Repaired)}${td(p.Scrap)}${td(p.Repaired + p.Scrap)}</tr>`; }).join('') || `<tr><td colspan="${hours.length + 4}" class="px-3 py-6 text-center text-slate-400">No repaired or scrap records.</td></tr>`}</tbody>
+                </table></div>`;
         }
 
         // ---------- AUTO-ID RULES ----------
